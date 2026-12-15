@@ -1,6 +1,7 @@
 #include "marketreplay/order_book.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <stdexcept>
 
 namespace marketreplay {
@@ -15,9 +16,16 @@ bool crosses(const Order& incoming, Price resting_price) {
 }
 }  // namespace
 
+std::optional<std::int64_t> Trade::notional() const {
+    if (price <= 0 || quantity <= 0 ||
+        price > std::numeric_limits<std::int64_t>::max() / quantity) {
+        return std::nullopt;
+    }
+    return price * quantity;
+}
+
 std::vector<Trade> OrderBook::submit(Order incoming) {
-    if (incoming.price <= 0 || incoming.quantity <= 0 ||
-        (incoming.side != Side::buy && incoming.side != Side::sell)) {
+    if (!incoming.valid()) {
         throw std::invalid_argument("invalid side, price or quantity");
     }
 
@@ -38,6 +46,11 @@ std::vector<Trade> OrderBook::submit(Order incoming) {
             break;
         }
 
+        // Allocate before the first mutation. Each maker can fill at most
+        // once, and a residual can only rest after a maker has been erased.
+        if (trades.empty() && incoming.quantity > best->quantity) {
+            trades.reserve(resting_.size());
+        }
         const Quantity fill = std::min(incoming.quantity, best->quantity);
         trades.push_back({best->id, incoming.id, best->price, fill});
         incoming.quantity -= fill;
@@ -47,6 +60,25 @@ std::vector<Trade> OrderBook::submit(Order incoming) {
         }
     }
     return trades;
+}
+
+Quantity OrderBook::cancel(OrderId id) {
+    const auto it = std::find_if(resting_.begin(), resting_.end(),
+                                 [id](const Order& order) { return order.id == id; });
+    if (it == resting_.end()) return 0;
+    const Quantity cancelled = it->quantity;
+    resting_.erase(it);
+    return cancelled;
+}
+
+std::optional<Quantity> OrderBook::total_quantity(Side side) const {
+    Quantity total = 0;
+    for (const auto& order : resting_) {
+        if (order.side != side) continue;
+        if (order.quantity > std::numeric_limits<Quantity>::max() - total) return std::nullopt;
+        total += order.quantity;
+    }
+    return total;
 }
 
 std::vector<Order> OrderBook::snapshot(Side side) const {
