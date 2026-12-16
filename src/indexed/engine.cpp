@@ -1,4 +1,4 @@
-#include "marketreplay/engine.hpp"
+#include "marketreplay/checkpoint.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -50,12 +50,7 @@ struct Location {
 using Location = Queue::iterator;
 #endif
 
-struct Execution {
-    Command command;
-    Result result;
-};
-
-class Indexed final : public Engine {
+class Indexed final : public CheckpointEngine {
     Ladder bids_{Priority{Side::buy}};
     Ladder asks_{Priority{Side::sell}};
     // Cached iterators survive unrelated erases and hash rehashes. Retire an
@@ -147,24 +142,26 @@ class Indexed final : public Engine {
         }
 
         result.remaining = order.quantity;
-        if (order.quantity) {
+        if (order.quantity) rest(order);
+        else closed_.emplace(order.id, Outcome::already_filled);
+    }
+
+    // Restoring an existing queue must never run the matching loop.
+    void rest(Order order) {
 #ifdef MARKETREPLAY_CACHE_LEVEL
-            // Spend one extra iterator per live ID to skip the cancellation
-            // lookup. Workloads with few levels may never recover this cost.
-            auto level = ladder(order.side).try_emplace(order.price).first;
-            auto& fifo = level->second.fifo;
-            fifo.push_back(order);
-            level->second.add(order.quantity);
-            live_.emplace(order.id, Location{level, std::prev(fifo.end())});
+        // Spend one extra iterator per live ID to skip the cancellation
+        // lookup. Workloads with few levels may never recover this cost.
+        auto level = ladder(order.side).try_emplace(order.price).first;
+        auto& fifo = level->second.fifo;
+        fifo.push_back(order);
+        level->second.add(order.quantity);
+        live_.emplace(order.id, Location{level, std::prev(fifo.end())});
 #else
-            auto& level = ladder(order.side)[order.price];
-            level.fifo.push_back(order);
-            level.add(order.quantity);
-            live_.emplace(order.id, std::prev(level.fifo.end()));
+        auto& level = ladder(order.side)[order.price];
+        level.fifo.push_back(order);
+        level.add(order.quantity);
+        live_.emplace(order.id, std::prev(level.fifo.end()));
 #endif
-        } else {
-            closed_.emplace(order.id, Outcome::already_filled);
-        }
     }
 
 public:
@@ -172,6 +169,37 @@ public:
     explicit Indexed(std::string_view fault) : fault_(fault) {}
 #endif
     Visibility visibility() const override { return {true, true, true, true, true}; }
+
+    Checkpoint checkpoint() const override {
+        return {last_, snapshot(Side::buy), snapshot(Side::sell), closed_, history_};
+    }
+
+    void restore(const Checkpoint& state) override {
+        reset();
+        closed_ = state.closed;
+        history_ = state.history;
+        for (const auto& [id, reason] : closed_) {
+            if (reason != Outcome::already_cancelled && reason != Outcome::already_filled)
+                throw std::invalid_argument("invalid closed order state");
+        }
+        for (const auto& [id, record] : history_) {
+            if (!record.result.sequence || record.result.sequence > state.last)
+                throw std::invalid_argument("invalid cached sequence");
+        }
+        for (auto side : {Side::buy, Side::sell}) {
+            const auto& rows = side == Side::buy ? state.bids : state.asks;
+            for (auto order : rows) {
+                if (!order.valid() || order.side != side || closed_.contains(order.id) ||
+                    live_.contains(order.id))
+                    throw std::invalid_argument("invalid resting order");
+                rest(order);
+            }
+            if (snapshot(side) != rows) throw std::invalid_argument("unordered checkpoint");
+        }
+        if (!bids_.empty() && !asks_.empty() && bids_.begin()->first >= asks_.begin()->first)
+            throw std::invalid_argument("crossed checkpoint");
+        last_ = state.last;
+    }
 
     void reset() override {
         live_.clear();
@@ -231,6 +259,7 @@ std::unique_ptr<Engine> make_faulty(std::string_view fault) {
     return std::make_unique<Indexed>(fault);
 }
 #else
-std::unique_ptr<Engine> make_indexed() { return std::make_unique<Indexed>(); }
+std::unique_ptr<CheckpointEngine> make_recoverable() { return std::make_unique<Indexed>(); }
+std::unique_ptr<Engine> make_indexed() { return make_recoverable(); }
 #endif
 }  // namespace marketreplay

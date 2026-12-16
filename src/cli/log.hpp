@@ -32,4 +32,10 @@ void generate(std::ostream& out, std::string_view scenario, std::uint64_t seed,
 int compare(std::istream& input, std::ostream& output, Engine& reference,
             Engine& candidate, std::string_view candidate_name, std::string_view mode);
 
+#ifdef __linux__
+void verify_recovery(std::istream& input, std::ostream& output, std::string directory,
+                     Sequence crash_at, std::string_view stage);
+void inspect_recovery(std::ostream& output, const std::string& directory);
+#endif
+
 }  // namespace marketreplay::cli

@@ -2,9 +2,10 @@
 
 A C++20 tool for testing changes to matching engines. Replay one order log
 against two independent implementations and inspect the first observable
-difference in their receipts, trades or order books.
+difference in their receipts, trades or order books. On Linux, kill a writer
+mid-command and verify that acknowledged orders survive recovery.
 
-[中文快速开始](docs/quickstart-zh.md) · [Comparison guide](docs/compare.md) · [Benchmarks](bench/README.md) · [Input format](docs/jsonl.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+[中文快速开始](docs/quickstart-zh.md) · [Recovery](docs/recovery.md) · [Comparison](docs/compare.md) · [Benchmarks](bench/README.md) · [Input format](docs/jsonl.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
 
 ```mermaid
 flowchart LR
@@ -32,7 +33,8 @@ the queue change before D arrives. Try the four orders in [fifo.jsonl](examples/
 
 ## Build and test
 
-Use CMake 3.20+ and a C++20 compiler. The CLI uses an installed nlohmann_json
+Use CMake 3.20+ and a C++20 compiler. Linux CLI tests also require Python
+3.8+ and a linker supporting GNU `--wrap`. The CLI uses an installed nlohmann_json
 3.11+ CMake package or downloads the SHA-256-checked 3.11.3 header at configure
 time. For offline builds, install the package first or pass
 `-DMARKETREPLAY_BUILD_CLI=OFF` to build just the dependency-free core, demos and core tests.
@@ -56,7 +58,7 @@ Build and test with the same directory, then run `./build/win/fifo_demo.exe`.
 On Ubuntu 24.04, install the build dependencies for all four profiles.
 
 ```sh
-sudo apt-get install build-essential cmake clang-18 libclang-rt-18-dev libstdc++-14-dev nlohmann-json3-dev
+sudo apt-get install build-essential cmake python3 clang-18 libclang-rt-18-dev libstdc++-14-dev nlohmann-json3-dev
 bash scripts/test-linux.sh gcc-debug
 bash scripts/test-linux.sh gcc-release
 bash scripts/test-linux.sh clang-release
@@ -71,9 +73,27 @@ ASan and UBSan. If Clang cannot link `-lstdc++`, check the selected GCC
 installation with `clang++-18 -v` and install its matching libstdc++ development
 package. Multiple GCC versions can coexist.
 
+## Kill a writer and verify recovery (Linux)
+
+In v0.6.0, try interrupting the first buy after its write-ahead log (WAL)
+record has synced but before the client receives a reply.
+
+```sh
+./build/release/marketreplay verify-recovery --input examples/fifo.jsonl --crash-at 3 --stage after-sync --dir build/crash-demo
+./build/release/marketreplay inspect-recovery --dir build/crash-demo
+```
+
+The parent receives two acknowledgements. Recovery finds three complete
+commands. Retrying the outstanding buy produces zero duplicate trades.
+The retained directory contains the final state after all four commands.
+Use a fresh directory on each run or omit `--dir` for temporary storage.
+See the [eight crash stages and storage protocol](docs/recovery.md).
+This checks process exits on a live Linux host. Power loss and external
+message delivery are outside the experiment.
+
 ## Find a divergence
 
-Version 0.5.0 compares a linear reference book with a price-indexed book.
+MarketReplay compares a linear reference book with a price-indexed book.
 Both start empty. Run these commands separately from the repository root.
 
 ```sh
@@ -208,7 +228,8 @@ available. A rejection does not change any existing order's state.
   resting price. Unfilled quantity stays on the book.
 - `snapshot(side)` returns an independent copy in price-time order.
 - The model scans resting orders for each fill. Direct `cancel(id)` returns
-  the removed quantity or zero if absent. Persistence is outside this version.
+  the removed quantity or zero if absent. This low-level API stays in memory.
+  The Linux recovery harness journals commands for the indexed engine.
 
 [Book tests](tests/book_tests.cpp) include the example, non-crossing orders, mirrored
 sweeps, invalid inputs and per-order conservation across 1,000 seeded submissions.

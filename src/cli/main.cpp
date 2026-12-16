@@ -20,6 +20,10 @@ namespace {
 using namespace marketreplay::cli;
 
 constexpr auto usage =
+#ifdef __linux__
+    "marketreplay verify-recovery --input FILE --crash-at N --stage NAME [--dir NEW_DIR]\n"
+    "marketreplay inspect-recovery --dir DIR\n"
+#endif
     "marketreplay compare --input FILE [--reference reference] [--candidate indexed] "
     "[--mode full|trades|aggregate] [--output FILE]\n"
     "marketreplay replay --input FILE [--engine reference] [--speed max|N] [--output FILE]\n"
@@ -54,6 +58,21 @@ int run(int argc, char** argv) {
     };
 
     int status = 0;
+#ifdef __linux__
+    if (action == "verify-recovery") {
+        auto source = take("--input", "");
+        auto dir = take("--dir", "");
+        auto stage = take("--stage", "");
+        auto seq = decimal<marketreplay::Sequence>(take("--crash-at", ""), "crash-at");
+        std::ifstream input(source, std::ios::binary);
+        if (!input) throw std::invalid_argument("cannot open input: " + source);
+        verify_recovery(input, output(), dir, seq, stage);
+    } else if (action == "inspect-recovery") {
+        auto dir = take("--dir", "");
+        if (dir.empty()) throw std::invalid_argument("missing --dir");
+        inspect_recovery(output(), dir);
+    } else
+#endif
     if (action == "compare") {
         if (take("--reference", "reference") != "reference")
             throw std::invalid_argument("unknown reference engine");

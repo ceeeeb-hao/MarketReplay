@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(MarketReplay VERSION 0.5.0 LANGUAGES CXX)
+project(MarketReplay VERSION 0.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(market_replay src/reference/order_book.cpp src/session/session.cpp
@@ -22,6 +22,11 @@ option(MARKETREPLAY_BUILD_CLI "Build the JSONL command line tool" ON)
 if(MARKETREPLAY_BUILD_CLI)
     find_package(nlohmann_json 3.11 QUIET)
     add_library(replay_cli STATIC src/cli/log.cpp src/cli/compare.cpp)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(replay_cli PRIVATE src/recovery/codec.cpp src/recovery/journal.cpp
+            src/recovery/verify.cpp)
+        target_include_directories(replay_cli PRIVATE src/cli)
+    endif()
     target_link_libraries(replay_cli PUBLIC market_replay)
     add_executable(marketreplay src/cli/main.cpp)
     target_link_libraries(marketreplay PRIVATE replay_cli)
@@ -50,6 +55,19 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
     if(MARKETREPLAY_BUILD_CLI)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+            foreach(stage IN ITEMS before-write mid-frame after-sync after-apply after-ack
+                    snapshot-write before-rename after-rename corruption identities)
+                add_test(NAME recovery.${stage} COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/recovery.py $<TARGET_FILE:marketreplay> ${stage})
+            endforeach()
+            add_executable(recovery_io_tests tests/recovery_io.cpp)
+            target_include_directories(recovery_io_tests PRIVATE src/recovery)
+            target_link_libraries(recovery_io_tests PRIVATE replay_cli)
+            target_link_options(recovery_io_tests PRIVATE "LINKER:--wrap=write" "LINKER:--wrap=fsync")
+            add_test(NAME recovery.io COMMAND recovery_io_tests)
+        endif()
         add_test(NAME bench.fifo COMMAND marketreplay_bench
             ${CMAKE_CURRENT_SOURCE_DIR}/examples/fifo.jsonl)
         set_tests_properties(bench.fifo PROPERTIES PASS_REGULAR_EXPRESSION "\"trades\":2")

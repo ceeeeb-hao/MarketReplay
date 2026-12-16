@@ -54,6 +54,19 @@ Linux 也可以使用[与 CI 相同的构建脚本](../README.md#linux-test-prof
 
 输出路径须尚不存在。比较器退出码 0 表示所选范围内一致，1 表示观测到分歧，2 表示参数或输入格式错误，3 表示读写或执行失败。业务拒单会参与比较。两端结果一致仍需手算案例验证共同规则。更多示例见[比较指南](compare.md)与[日志格式](jsonl.md)。
 
+## 验证写入进程崩溃后的恢复（Linux）
+
+从 v0.6.0 开始，Linux 默认测试还需要 Python 3.8 以上版本。使用本机文件系统，在仓库根目录执行以下命令。
+
+```sh
+./build/release/marketreplay verify-recovery --input examples/fifo.jsonl --crash-at 3 --stage after-sync --dir build/crash-demo
+./build/release/marketreplay inspect-recovery --dir build/crash-demo
+```
+
+父进程在第 3 条命令的预写日志（WAL）同步后终止写入子进程，此时只收到 2 条确认。恢复阶段只使用快照和 WAL。报告里的 `recovered.watermark` 应为 3，卖单 40 仍在卖单 30 前面。再次投递第 3 条后，`duplicate_deliveries` 为 1，`duplicate_trades` 为 0。
+
+验证器随后继续执行第 4 条。第二个命令只读检查最终目录，水位应为 4。每次验证请用一个新目录，省略 `--dir` 可使用临时目录。把阶段换成 `mid-frame` 可以观察半帧被忽略，换成 `before-rename` 或 `after-rename` 可以比较快照切换前后。详见[恢复指南](recovery.md)。仅验证 Linux 单写者进程退出，不承诺断电恢复或消息恰好投递一次。
+
 ## 复测一次优化
 
 对上面的输入运行 `./build/release/marketreplay_bench retry.jsonl`。吞吐量只覆盖索引引擎处理命令的阶段，包含订单管理、去重和回执构造。解析、序列化、逐条延迟分别测量，不能把引擎吞吐当成端到端吞吐。

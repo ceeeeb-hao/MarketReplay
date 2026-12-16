@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 — 2026-12-16
+
+- Added Linux `verify-recovery` and read-only `inspect-recovery` commands, with eight controlled writer exit points.
+- Added checksummed WAL frames, two snapshot slots and recovery of FIFO queues, closed IDs and original command results.
+- Added regression tests for interrupted writes, failed sync, corruption, snapshot fallback, transport retries and duplicate trades.
+- Existing JSONL logs, rules and comparison commands remain compatible. The private disk format is experimental. Linux CLI tests now require Python 3.8+ and a GNU-compatible linker. Other platforms retain the existing CLI.
+
 ## 0.5.0 — 2026-12-16
 
 - Added an indexed-engine benchmark, four deterministic workloads and paired Linux measurements against the v0.4.1 engine.
