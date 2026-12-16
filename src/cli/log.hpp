@@ -1,5 +1,7 @@
 #pragma once
 
+#include "marketreplay/engine.hpp"
+
 #include <charconv>
 #include <cstdint>
 #include <iosfwd>
@@ -24,5 +26,10 @@ T decimal(std::string_view text, std::string_view field) {
 void replay(std::istream& input, std::ostream& out, std::uint64_t speed);
 void generate(std::ostream& out, std::string_view scenario, std::uint64_t seed,
               std::uint64_t rounds);
+
+// Return 0 for matching observations or 1 for a divergence. The CLI maps
+// input and runtime exceptions to separate exit codes.
+int compare(std::istream& input, std::ostream& output, Engine& reference,
+            Engine& candidate, std::string_view candidate_name, std::string_view mode);
 
 }  // namespace marketreplay::cli

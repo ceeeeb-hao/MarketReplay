@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
-project(MarketReplay VERSION 0.3.0 LANGUAGES CXX)
+project(MarketReplay VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
-add_library(market_replay src/reference/order_book.cpp src/session/session.cpp)
+add_library(market_replay src/reference/order_book.cpp src/session/session.cpp
+    src/reference/adapter.cpp src/indexed/engine.cpp)
 target_compile_features(market_replay PUBLIC cxx_std_20)
 target_include_directories(market_replay PUBLIC include)
 
@@ -15,10 +16,12 @@ target_link_libraries(session_demo PRIVATE market_replay)
 option(MARKETREPLAY_BUILD_CLI "Build the JSONL command line tool" ON)
 if(MARKETREPLAY_BUILD_CLI)
     find_package(nlohmann_json 3.11 QUIET)
-    add_executable(marketreplay src/cli/main.cpp src/cli/log.cpp)
-    target_link_libraries(marketreplay PRIVATE market_replay)
+    add_library(replay_cli STATIC src/cli/log.cpp src/cli/compare.cpp)
+    target_link_libraries(replay_cli PUBLIC market_replay)
+    add_executable(marketreplay src/cli/main.cpp)
+    target_link_libraries(marketreplay PRIVATE replay_cli)
     if(nlohmann_json_FOUND)
-        target_link_libraries(marketreplay PRIVATE nlohmann_json::nlohmann_json)
+        target_link_libraries(replay_cli PRIVATE nlohmann_json::nlohmann_json)
     else()
         set(json_dir "${CMAKE_CURRENT_BINARY_DIR}/deps")
         file(DOWNLOAD
@@ -26,19 +29,35 @@ if(MARKETREPLAY_BUILD_CLI)
             "${json_dir}/nlohmann/json.hpp"
             EXPECTED_HASH SHA256=9bea4c8066ef4a1c206b2be5a36302f8926f7fdc6087af5d20b417d0cf103ea6
             TLS_VERIFY ON TIMEOUT 60)
-        target_include_directories(marketreplay SYSTEM PRIVATE "${json_dir}")
+        target_include_directories(replay_cli SYSTEM PRIVATE "${json_dir}")
     endif()
 endif()
 
 include(CTest)
 if(BUILD_TESTING)
     if(MARKETREPLAY_BUILD_CLI)
+        # Only the teaching executable compiles the fault injection sites.
+        add_executable(marketreplay_demo src/cli/main.cpp src/indexed/engine.cpp)
+        target_compile_definitions(marketreplay_demo PRIVATE MARKETREPLAY_TEST_FAULTS)
+        target_link_libraries(marketreplay_demo PRIVATE replay_cli)
+        foreach(case IN ITEMS match fifo price index errors)
+            add_test(NAME compare.${case} COMMAND ${CMAKE_COMMAND}
+                -Dcli=$<TARGET_FILE:marketreplay> -Ddemo=$<TARGET_FILE:marketreplay_demo>
+                -Dcase=${case} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/compare.cmake)
+        endforeach()
+
         foreach(case IN ITEMS fifo session generate invalid limits)
             add_test(NAME replay.${case} COMMAND ${CMAKE_COMMAND}
                 -Dcli=$<TARGET_FILE:marketreplay> -Dcase=${case}
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/replay.cmake)
         endforeach()
     endif()
+
+    add_executable(engine_tests tests/engine_tests.cpp)
+    target_link_libraries(engine_tests PRIVATE market_replay)
+    foreach(case IN ITEMS lifecycle limits mixed)
+        add_test(NAME engine.${case} COMMAND engine_tests ${case})
+    endforeach()
 
     add_executable(book_tests tests/book_tests.cpp)
     target_link_libraries(book_tests PRIVATE market_replay)

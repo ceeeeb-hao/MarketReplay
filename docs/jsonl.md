@@ -36,7 +36,8 @@ No wall-clock measurement enters the results.
 
 ## Output
 
-Both commands write JSONL to stdout or a new file named by `--output`.
+Replay and generate write JSONL to stdout or a new file named by `--output`.
+[Compare](compare.md) reads the same log and writes one JSON report.
 Diagnostics go to stderr. Blank lines, malformed objects, missing, extra or
 duplicate fields, incompatible versions and invalid sequences stop replay with
 a line number and nonzero exit. Discard any partial output on failure. Business

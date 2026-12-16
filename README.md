@@ -1,15 +1,24 @@
 # MarketReplay
 
-A C++20 tool for deterministic replay of order submissions, cancellations and
-retries. Version 0.3.0 runs a single-instrument reference engine and writes one
-receipt per command plus the final queues. Differential testing and recovery are planned.
+A C++20 tool for testing changes to matching engines. Replay one order log
+against two independent implementations and inspect the first observable
+difference in their receipts, trades or order books.
+
+[中文快速开始](docs/quickstart-zh.md) · [Comparison guide](docs/compare.md) · [Input format](docs/jsonl.md)
 
 ## Why the order queue matters
 
 A and B offer 10 and 8 lots at the same price. C buys 4. If a matching engine
 moves A behind B after the partial fill, the best ask and total size still look
 correct. The next buyer, D, trades with the wrong seller. The FIFO test catches
-the queue change before D arrives.
+the queue change before D arrives. Try the four orders in [fifo.jsonl](examples/fifo.jsonl).
+
+| Seq | Order at 100 ticks | Correct asks | Faulty asks |
+| --- | --- | --- | --- |
+| 1 | Sell 10, ID 40 | 40 × 10 | 40 × 10 |
+| 2 | Sell 8, ID 30 | 40 × 10, 30 × 8 | 40 × 10, 30 × 8 |
+| 3 | Buy 4, ID 20 | 40 × 6, 30 × 8 | 30 × 8, 40 × 6 |
+| 4 | Buy 6, ID 10 | 30 × 8 | 30 × 2, 40 × 6 |
 
 ## Build and test
 
@@ -31,6 +40,43 @@ For LLVM-MinGW on Windows, put the compiler, CMake and mingw32-make on PATH.
 Use a fresh build directory and configure with
 `cmake -S . -B build/win -G "MinGW Makefiles" -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release`.
 Build and test with the same directory, then run `./build/win/fifo_demo.exe`.
+
+## Find a divergence
+
+Version 0.4.0 compares a linear reference book with a price-indexed book.
+Both start empty. Run these commands separately from the repository root.
+
+```sh
+./build/release/marketreplay compare --reference reference --candidate indexed --input examples/fifo.jsonl
+./build/release/marketreplay_demo compare --candidate faulty-fifo --input examples/fifo.jsonl
+```
+
+The first command reports `"status": "match"` for all four commands (exit 0).
+The second deliberately moves a partially filled order to the back of its
+queue (exit 1). Here are selected fields from its JSON report.
+
+```json
+{
+  "difference": {
+    "actual": "30",
+    "expected": "40",
+    "field": "asks[0].order_id"
+  },
+  "line": "4",
+  "mode": "full",
+  "seq": "3",
+  "status": "divergence"
+}
+```
+
+Append `--mode trades` to the second command to see the wrong maker at
+sequence 4. With `--mode aggregate`, both sides show 8 lots at 100 after
+the last trade, so the comparison passes. The report states exactly what
+was checked. Only the test build (`BUILD_TESTING=ON`, the default) produces
+`marketreplay_demo`. Faults are excluded from the regular CLI.
+
+See [comparison modes and exit codes](docs/compare.md) for CI usage,
+adapter capabilities and two more failure examples.
 
 ## Replay a file
 

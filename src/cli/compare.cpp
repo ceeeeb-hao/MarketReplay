@@ -1,0 +1,108 @@
+#include "log.hpp"
+#include "reader.hpp"
+
+#include <deque>
+#include <iostream>
+
+namespace marketreplay::cli {
+namespace {
+using std::to_string;
+
+std::string_view scope(std::string_view mode, Visibility v) {
+    if (mode == "full" && v.receipts && v.trades && v.queues && v.active_ids)
+        return "receipts, ordered queues and active order IDs";
+    if (mode == "trades" && v.trades) return "new trades only";
+    if (mode == "aggregate" && v.levels) return "price and total lots only";
+    throw std::invalid_argument("unsupported mode (choose full, trades or aggregate)");
+}
+
+Json levels(const Engine& engine, Side side) {
+    auto rows = Json::array();
+    for (const auto& level : engine.levels(side)) {
+        if (!level.quantity) throw std::overflow_error("level total exceeds signed 64-bit range");
+        rows.push_back({{"price", to_string(level.price)}, {"quantity", to_string(*level.quantity)}});
+    }
+    return rows;
+}
+
+// Construct only the selected view. A trade-only check must not infer
+// agreement about queue position, acknowledgements or retry history.
+Json observe(const Engine& engine, const Event& event, const Receipt& receipt,
+             std::string_view mode) {
+    if (mode == "aggregate")
+        return {{"bids", levels(engine, Side::buy)}, {"asks", levels(engine, Side::sell)}};
+    if (mode == "trades") return {{"trades", trade_rows(receipt.new_trades())}};
+    auto ids = Json::array();
+    for (auto id : engine.active_ids()) ids.push_back(to_string(id));
+    return {{"receipt", result(event.row, receipt)}, {"active_ids", std::move(ids)},
+            {"asks", queue(engine.snapshot(Side::sell))},
+            {"bids", queue(engine.snapshot(Side::buy))}};
+}
+
+// Both observations use the same schema. Prefer receipt differences over
+// their downstream queue effects. Array positions are zero-based.
+Json difference(const Json& a, const Json& b, const std::string& path = "") {
+    if (a.is_object()) {
+        if (path.empty() && a.contains("receipt") && a.at("receipt") != b.at("receipt"))
+            return difference(a.at("receipt"), b.at("receipt"), "receipt");
+        for (const auto& [key, value] : a.items())
+            if (value != b.at(key))
+                return difference(value, b.at(key), path.empty() ? key : path + "." + key);
+    } else if (a.is_array()) {
+        for (std::size_t i = 0; i < a.size() || i < b.size(); ++i) {
+            auto index = path + "[" + to_string(i) + "]";
+            if (i == a.size() || i == b.size())
+                return {{"field", index}, {"expected", i == a.size() ? Json(nullptr) : a[i]},
+                        {"actual", i == b.size() ? Json(nullptr) : b[i]}};
+            if (a[i] != b[i]) return difference(a[i], b[i], index);
+        }
+    }
+    return {{"field", path}, {"expected", a}, {"actual", b}};
+}
+}  // namespace
+
+int compare(std::istream& input, std::ostream& output, Engine& reference,
+            Engine& candidate, std::string_view candidate_name, std::string_view mode) {
+    auto checked = scope(mode, reference.visibility());
+    scope(mode, candidate.visibility());
+    LogReader reader(input);
+    Json report{{"mode", mode}, {"scope", checked}, {"header", reader.header()},
+                {"reference", "reference"}, {"candidate", candidate_name}};
+    Sequence matched = 0;
+    std::deque<Json> context;
+    try {
+        reference.reset();
+        candidate.reset();
+        while (const auto event = reader.next()) {
+            // Parse once and give the same immutable input to both engines.
+            // Stop at the first unequal observation, without reading ahead.
+            auto left = reference.apply(event->seq, event->id, event->command);
+            auto right = candidate.apply(event->seq, event->id, event->command);
+            auto expected = observe(reference, *event, left, mode);
+            auto actual = observe(candidate, *event, right, mode);
+            context.push_back(event->row);
+            if (context.size() > 4) context.pop_front();
+            if (expected != actual) {
+                report["status"] = "divergence";
+                report["seq"] = to_string(event->seq);
+                report["line"] = to_string(event->seq + 1);
+                report["difference"] = difference(expected, actual);
+                report["context"] = context;
+                report["reference_view"] = std::move(expected);
+                report["candidate_view"] = std::move(actual);
+                output << report.dump(2) << '\n';
+                return 1;
+            }
+            matched = event->seq;
+        }
+        report["status"] = "match";
+        report["commands"] = to_string(matched);
+        output << report.dump(2) << '\n';
+        return 0;
+    } catch (const InputError&) {
+        throw;
+    } catch (const std::exception& e) {
+        throw std::runtime_error("last matched seq " + to_string(matched) + ": " + e.what());
+    }
+}
+}  // namespace marketreplay::cli

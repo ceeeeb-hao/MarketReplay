@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 — 2026-12-16
+
+- Added an independent indexed engine with price ladders, FIFO lists, live order lookup and cached level totals.
+- Added `compare` with full, trades and aggregate modes, a JSON report for the first observed difference and separate exit codes for CI.
+- Added a test-only teaching CLI for queue, execution price and stale index faults, plus adapter and differential tests.
+- Kept format 1, matching rules 0.2.0 and existing replay and generate commands. No log migration is needed.
+- The C++ adapter is experimental. Comparison is single-instrument and in memory. Aggregate mode stops if a price level exceeds signed 64-bit lots.
+
 ## 0.3.0 — 2026-12-16
 
 - Added JSONL replay from an empty session, optional pacing and deterministic receipts and final queues.

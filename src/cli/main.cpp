@@ -10,14 +10,22 @@
 #include <io.h>
 #endif
 
+#ifdef MARKETREPLAY_TEST_FAULTS
+namespace marketreplay {
+std::unique_ptr<Engine> make_faulty(std::string_view fault);
+}
+#endif
+
 namespace {
 using namespace marketreplay::cli;
 
 constexpr auto usage =
+    "marketreplay compare --input FILE [--reference reference] [--candidate indexed] "
+    "[--mode full|trades|aggregate] [--output FILE]\n"
     "marketreplay replay --input FILE [--engine reference] [--speed max|N] [--output FILE]\n"
     "marketreplay generate --scenario fifo|sweep|cancel|retry [--seed N] [--rounds N] [--output FILE]\n";
 
-void run(int argc, char** argv) {
+int run(int argc, char** argv) {
     const std::string_view action = argv[1];
     std::map<std::string, std::string> options;
     for (int i = 2; i < argc; i += 2) {
@@ -45,7 +53,28 @@ void run(int argc, char** argv) {
         return file;
     };
 
-    if (action == "replay") {
+    int status = 0;
+    if (action == "compare") {
+        if (take("--reference", "reference") != "reference")
+            throw std::invalid_argument("unknown reference engine");
+        auto name = take("--candidate", "indexed");
+        auto mode = take("--mode", "full");
+        if (mode != "full" && mode != "trades" && mode != "aggregate")
+            throw std::invalid_argument("expected --mode full|trades|aggregate");
+        auto reference = marketreplay::make_reference();
+        std::unique_ptr<marketreplay::Engine> candidate;
+        if (name == "indexed") candidate = marketreplay::make_indexed();
+#ifdef MARKETREPLAY_TEST_FAULTS
+        else if (name == "faulty-fifo" || name == "faulty-price" || name == "faulty-index")
+            candidate = marketreplay::make_faulty(std::string_view(name).substr(7));
+#endif
+        else throw std::invalid_argument("unknown candidate engine: " + name);
+        auto source = take("--input", "");
+        if (source.empty()) throw std::invalid_argument("missing --input");
+        std::ifstream input(source, std::ios::binary);
+        if (!input) throw std::runtime_error("cannot open input: " + source);
+        status = compare(input, output(), *reference, *candidate, name, mode);
+    } else if (action == "replay") {
         if (take("--engine", "reference") != "reference")
             throw std::invalid_argument("only --engine reference is supported");
         auto speed = take("--speed", "max");
@@ -70,6 +99,7 @@ void run(int argc, char** argv) {
     }
     if (file.is_open()) file.close();
     else std::cout.flush();
+    return status;
 }
 }  // namespace
 
@@ -82,11 +112,15 @@ int main(int argc, char** argv) {
     // Keep redirected stdout byte-identical to --output for fingerprinting.
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
+    const bool comparing = std::string_view(argv[1]) == "compare";
     try {
         std::cout.exceptions(std::ios::failbit | std::ios::badbit);
-        run(argc, argv);
+        return run(argc, argv);
+    } catch (const std::invalid_argument& e) {
+        std::cerr << "marketreplay: " << e.what() << '\n';
+        return comparing ? 2 : 1;
     } catch (const std::exception& e) {
         std::cerr << "marketreplay: " << e.what() << '\n';
-        return 1;
+        return comparing ? 3 : 1;
     }
 }

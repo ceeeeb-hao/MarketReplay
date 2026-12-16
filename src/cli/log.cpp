@@ -1,7 +1,5 @@
 #include "log.hpp"
-#include "marketreplay/session.hpp"
-
-#include <nlohmann/json.hpp>
+#include "reader.hpp"
 
 #include <chrono>
 #include <iomanip>
@@ -13,7 +11,6 @@
 
 namespace marketreplay::cli {
 namespace {
-using Json = nlohmann::json;
 using std::to_string;
 
 Json parse(const std::string& line) {
@@ -102,40 +99,44 @@ const char* name(Outcome value) {
     throw std::logic_error("unhandled outcome");
 }
 
+}  // namespace
+
+Json trade_rows(std::span<const Trade> fills) {
+    auto trades = Json::array();
+    for (const auto& t : fills)
+        trades.push_back({{"maker", to_string(t.maker)}, {"taker", to_string(t.taker)},
+                          {"price", to_string(t.price)}, {"quantity", to_string(t.quantity)}});
+    return trades;
+}
+
 // Within a session, original_seq and the trade index identify a fill.
 // A retry gets a fresh seq but reports zero new trades and zero new cancellations.
 Json result(const Json& row, const Receipt& receipt) {
     const auto& r = receipt.result;
-    auto trades = Json::array();
-    for (const auto& t : r.trades)
-        trades.push_back({{"maker", to_string(t.maker)}, {"taker", to_string(t.taker)},
-                          {"price", to_string(t.price)}, {"quantity", to_string(t.quantity)}});
     return {{"type", "receipt"}, {"seq", row.at("seq")}, {"time_us", row.at("time_us")},
             {"command_id", row.at("command_id")}, {"order_id", row.at("order_id")},
             {"original_seq", to_string(r.sequence)}, {"outcome", name(r.outcome)},
             {"replayed", receipt.replayed}, {"remaining", to_string(r.remaining)},
-            {"cancelled", to_string(r.cancelled)}, {"trades", std::move(trades)},
+            {"cancelled", to_string(r.cancelled)}, {"trades", trade_rows(r.trades)},
             {"new_trade_count", to_string(receipt.new_trades().size())},
             {"newly_cancelled", to_string(receipt.newly_cancelled())}};
 }
 
-Json queue(const OrderBook& book, Side side) {
+Json queue(const std::vector<Order>& snapshot) {
     auto orders = Json::array();
-    for (auto o : book.snapshot(side))
+    for (auto o : snapshot)
         orders.push_back({{"order_id", to_string(o.id)}, {"price", to_string(o.price)},
                           {"quantity", to_string(o.quantity)}});
     return orders;
 }
 
+namespace {
 class VirtualClock {
     using Clock = std::chrono::steady_clock;
     std::optional<std::uint64_t> first_;
-    std::uint64_t now_ = 0;
     Clock::time_point start_;
 public:
     void advance(std::uint64_t time, std::uint64_t speed) {
-        if (time < now_) throw std::invalid_argument("time_us moved backwards");
-        now_ = time;
         if (!first_) {
             first_ = time;
             start_ = Clock::now();
@@ -144,7 +145,7 @@ public:
         using namespace std::chrono;
         // Anchor every deadline to the first event so processing time and
         // late wakeups do not accumulate as extra delay between commands.
-        auto delay = (now_ - *first_) / speed;
+        auto delay = (time - *first_) / speed;
         if (delay > static_cast<std::uint64_t>(duration_cast<microseconds>(hours(24)).count()))
             throw std::invalid_argument("paced duration exceeds 24 hours, use --speed max");
         std::this_thread::sleep_until(start_ + microseconds(delay));
@@ -152,42 +153,68 @@ public:
 };
 }  // namespace
 
+LogReader::LogReader(std::istream& input) : input_(input) {
+    std::string line;
+    if (!std::getline(input_, line)) {
+        if (input_.bad() || !input_.eof()) throw std::runtime_error("input read failed");
+        throw InputError("line 1: missing header");
+    }
+    try {
+        header_ = parse(line);
+        check_header(header_);
+    } catch (const Json::exception& e) {
+        throw InputError("line 1: " + std::string(e.what()));
+    } catch (const std::invalid_argument& e) {
+        throw InputError("line 1: " + std::string(e.what()));
+    }
+}
+
+std::optional<Event> LogReader::next() {
+    std::string line;
+    if (!std::getline(input_, line)) {
+        if (input_.bad() || !input_.eof()) throw std::runtime_error("input read failed");
+        return std::nullopt;
+    }
+    try {
+        auto row = parse(line);
+        auto seq = number<Sequence>(row, "seq");
+        auto id = number<CommandId>(row, "command_id");
+        auto time = number<std::uint64_t>(row, "time_us");
+        // File order is authoritative, including ties in logical time.
+        if (seq != last_ + 1) throw std::invalid_argument("expected seq " + to_string(last_ + 1));
+        auto cmd = command(row);
+        if (time < time_) throw std::invalid_argument("time_us moved backwards");
+        time_ = time;
+        last_ = seq;
+        return Event{std::move(row), seq, id, time, cmd};
+    } catch (const Json::exception& e) {
+        throw InputError("line " + to_string(last_ + 2) + ": " + e.what());
+    } catch (const std::invalid_argument& e) {
+        throw InputError("line " + to_string(last_ + 2) + ": " + e.what());
+    }
+}
+
 void replay(std::istream& input, std::ostream& out, std::uint64_t speed) {
     Session session;
     VirtualClock clock;
-    std::string line;
-    std::size_t line_no = 0;
-    while (std::getline(input, line)) {
-        ++line_no;
+    LogReader reader(input);
+    auto header = reader.header();
+    header["type"] = "results";
+    out << header.dump() << '\n';
+    while (auto event = reader.next()) {
         try {
-            auto row = parse(line);
-            if (line_no == 1) {
-                check_header(row);
-                row["type"] = "results";
-                out << row.dump() << '\n';
-                continue;
-            }
-            auto seq = number<Sequence>(row, "seq");
-            auto id = number<CommandId>(row, "command_id");
-            auto time = number<std::uint64_t>(row, "time_us");
-            // File order is authoritative, including ties in logical time.
-            // Reject a gap before waiting for a command we cannot apply.
-            if (seq != session.watermark() + 1)
-                throw std::invalid_argument("expected seq " + to_string(session.watermark() + 1));
-            auto cmd = command(row);
-            clock.advance(time, speed);
-            out << result(row, session.process(seq, id, cmd)).dump() << '\n';
+            clock.advance(event->time, speed);
+            auto receipt = session.process(event->seq, event->id, event->command);
+            out << result(event->row, receipt).dump() << '\n';
         } catch (const std::exception& e) {
-            throw std::runtime_error("line " + to_string(line_no) + ": " + e.what());
+            throw std::runtime_error("line " + to_string(event->seq + 1) + ": " + e.what());
         }
     }
-    if (input.bad() || !input.eof()) throw std::runtime_error("input read failed");
-    if (!line_no) throw std::invalid_argument("line 1: missing header");
     // Emit the final queues only after clean EOF. A malformed suffix can
     // leave a prefix of valid receipts in the output stream.
     out << Json{{"type", "book"}, {"watermark", to_string(session.watermark())},
-                {"bids", queue(session.book(), Side::buy)},
-                {"asks", queue(session.book(), Side::sell)}}.dump() << '\n';
+                {"bids", queue(session.book().snapshot(Side::buy))},
+                {"asks", queue(session.book().snapshot(Side::sell))}}.dump() << '\n';
 }
 
 void generate(std::ostream& out, std::string_view scenario, std::uint64_t seed,
