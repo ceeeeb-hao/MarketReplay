@@ -27,6 +27,8 @@ void run(int argc, char** argv) {
         if (!options.emplace(argv[i], argv[i+1]).second)
             throw std::invalid_argument("duplicate option: " + std::string(argv[i]));
     }
+    // Consume recognized options so output() can reject leftovers before
+    // creating a file, including flags meant for the other subcommand.
     auto take = [&](std::string key, std::string fallback) {
         auto node = options.extract(key);
         return node.empty() ? fallback : node.mapped();
@@ -77,6 +79,7 @@ int main(int argc, char** argv) {
         return argc < 2 ? 2 : 0;
     }
 #ifdef _WIN32
+    // Keep redirected stdout byte-identical to --output for fingerprinting.
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
     try {

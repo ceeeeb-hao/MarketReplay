@@ -28,6 +28,8 @@ Receipt Session::process(Sequence seq, CommandId id, Command command) {
     auto [it, inserted] = history_.try_emplace(id, Record{command, {seq, Outcome::accepted}});
     auto& record = it->second;
     if (!inserted) {
+        // Retries and conflicts both consume an input position. Neither
+        // changes the cached execution sequence or touches the book.
         watermark_ = seq;
         if (record.command != command) return {{seq, Outcome::command_conflict}, false};
         return {record.result, true};
@@ -47,6 +49,7 @@ Receipt Session::process(Sequence seq, CommandId id, Command command) {
 }
 
 Result Session::apply(Sequence seq, Order order) {
+    // Invalid submissions consume a command ID but leave the order ID free.
     if (!order.valid()) return {seq, Outcome::invalid_order};
     auto [it, inserted] = orders_.try_emplace(order.id, OrderStatus{order});
     if (!inserted) return {seq, Outcome::duplicate_order};

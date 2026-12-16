@@ -52,6 +52,8 @@ std::vector<Trade> OrderBook::submit(Order incoming) {
             trades.reserve(resting_.size());
         }
         const Quantity fill = std::min(incoming.quantity, best->quantity);
+        // Execute at the resting price. A partially filled maker stays in
+        // place so it keeps priority over later orders at that price.
         trades.push_back({best->id, incoming.id, best->price, fill});
         incoming.quantity -= fill;
         best->quantity -= fill;
@@ -88,6 +90,8 @@ std::vector<Order> OrderBook::snapshot(Side side) const {
             orders.push_back(order);
         }
     }
+    // Filtering preserves arrival order. A stable sort keeps that FIFO
+    // order within each price level in the replay's final book.
     std::stable_sort(orders.begin(), orders.end(), [side](const Order& a, const Order& b) {
         return better(side, a.price, b.price);
     });

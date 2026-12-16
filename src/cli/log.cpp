@@ -20,6 +20,7 @@ Json parse(const std::string& line) {
     if (line.find('\0') != std::string::npos)
         throw std::invalid_argument("unexpected NUL byte");
     std::set<std::string> keys;
+    // Check keys during parsing, before a repeated key overwrites its first value.
     using Event = Json::parse_event_t;
     auto check = [&](int depth, Event event, Json& item) {
         if (event == Event::array_start || (depth && event == Event::object_start))
@@ -59,6 +60,8 @@ void check_header(const Json& row) {
     require(row, "quantity_unit", "lot");
     field(row, "session");
     field(row, "instrument");
+    // Generator metadata describes the source. Replay always consumes the
+    // recorded commands, even if the generator changes in a later release.
     if (row.contains("generator")) {
         require(row, "generator", "1");
         field(row, "scenario");
@@ -78,6 +81,8 @@ Command command(const Json& row) {
     require(row, "type", "new");
     const auto& side = field(row, "side");
     if (side != "buy" && side != "sell") throw std::invalid_argument("invalid side");
+    // Nonpositive prices and quantities are valid log entries. Let the session
+    // issue an invalid_order receipt so the rejection can also be replayed.
     auto price = number<Price>(row, "price");
     auto quantity = number<Quantity>(row, "quantity");
     if (row.size() != 8) throw std::invalid_argument("unexpected new order field");
@@ -97,6 +102,8 @@ const char* name(Outcome value) {
     throw std::logic_error("unhandled outcome");
 }
 
+// Within a session, original_seq and the trade index identify a fill.
+// A retry gets a fresh seq but reports zero new trades and zero new cancellations.
 Json result(const Json& row, const Receipt& receipt) {
     const auto& r = receipt.result;
     auto trades = Json::array();
@@ -135,6 +142,8 @@ public:
         }
         if (!speed) return;
         using namespace std::chrono;
+        // Anchor every deadline to the first event so processing time and
+        // late wakeups do not accumulate as extra delay between commands.
         auto delay = (now_ - *first_) / speed;
         if (delay > static_cast<std::uint64_t>(duration_cast<microseconds>(hours(24)).count()))
             throw std::invalid_argument("paced duration exceeds 24 hours, use --speed max");
@@ -161,6 +170,8 @@ void replay(std::istream& input, std::ostream& out, std::uint64_t speed) {
             auto seq = number<Sequence>(row, "seq");
             auto id = number<CommandId>(row, "command_id");
             auto time = number<std::uint64_t>(row, "time_us");
+            // File order is authoritative, including ties in logical time.
+            // Reject a gap before waiting for a command we cannot apply.
             if (seq != session.watermark() + 1)
                 throw std::invalid_argument("expected seq " + to_string(session.watermark() + 1));
             auto cmd = command(row);
@@ -172,6 +183,8 @@ void replay(std::istream& input, std::ostream& out, std::uint64_t speed) {
     }
     if (input.bad() || !input.eof()) throw std::runtime_error("input read failed");
     if (!line_no) throw std::invalid_argument("line 1: missing header");
+    // Emit the final queues only after clean EOF. A malformed suffix can
+    // leave a prefix of valid receipts in the output stream.
     out << Json{{"type", "book"}, {"watermark", to_string(session.watermark())},
                 {"bids", queue(session.book(), Side::buy)},
                 {"asks", queue(session.book(), Side::sell)}}.dump() << '\n';
@@ -182,6 +195,7 @@ void generate(std::ostream& out, std::string_view scenario, std::uint64_t seed,
     std::mt19937_64 rng(seed);
     Sequence seq = 0;
     std::uint64_t hash = 14695981039346656037ULL;
+    // FNV-1a covers the exact JSONL bytes, including the header and each LF.
     auto write = [&](const Json& row) {
         auto bytes = row.dump() + '\n';
         for (unsigned char c : bytes) hash = (hash ^ c) * 1099511628211ULL;
@@ -215,6 +229,7 @@ void generate(std::ostream& out, std::string_view scenario, std::uint64_t seed,
             cancel(base, base + 2);
             cancel(base + 1, base + 3);
         } else if (scenario == "retry") {
+            // Reuse the command ID and payload. send() still advances seq.
             submit("buy", p, 1, base + 1);
             submit("buy", p, 1, base + 1);
             cancel(base, base + 3);
@@ -224,6 +239,8 @@ void generate(std::ostream& out, std::string_view scenario, std::uint64_t seed,
             submit("sell", p + 1, q, base + 2);
             submit("buy", p + 1, 3 * q, base + 3);
         } else {
+            // FIFO probe: after the one-lot fill, the first seller must still
+            // receive the first fill of the sweep that clears the queue.
             for (int i = 1; i < 8; ++i) submit("sell", p, q, base + i);
             submit("buy", p, 1, base + 8);
             submit("buy", p, 8 * q - 1, base + 9);
