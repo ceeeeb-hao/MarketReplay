@@ -79,6 +79,7 @@ On Linux, connect a local executable over stdin and stdout. The
 | Turn 1,004 commands into a three-command regression case | [Shrink a failure](docs/shrink.md) |
 | Test a crash between a journal write and its acknowledgement | [Recovery on Linux](docs/recovery.md) |
 | Follow price levels through a missing update | [Snapshots and deltas](docs/adapter.md#market-data) |
+| Measure queueing, overload and recovery | [Scheduled load and regression checks](bench/load.md) |
 | Measure the cost of a data structure change | [Reproducible benchmarks](bench/README.md) |
 
 MarketReplay models one instrument per session with integer ticks, lots and

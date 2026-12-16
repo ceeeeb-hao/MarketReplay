@@ -107,3 +107,17 @@ Linux 上可以将候选引擎换成独立进程。示例程序通过标准输�
 对上面的输入运行 `./build/release/marketreplay_bench retry.jsonl`。吞吐量只覆盖索引引擎处理命令的阶段，包含订单管理、去重和回执构造。解析、序列化、逐条延迟分别测量，不能把引擎吞吐当成端到端吞吐。
 
 v0.5.0 对照了撤单时重新查找价格和直接缓存价位迭代器两种策略。默认沿用前者。完整克隆仓库并在 Linux 上安装构建依赖和 Python 3 后，可运行 `bash bench/reproduce.sh 4`，将 4 改为本机允许使用的逻辑 CPU 编号。见[实验报告和原始数据](../bench/README.md)。
+
+## 负载与回归检测（Linux）
+
+先生成 5,000 条包含重复投递的命令，再用短时突发观察队列。每次请选择新的输入文件和输出目录。建议在空闲的 Release 构建环境中运行。
+
+```sh
+./build/release/marketreplay generate --scenario retry --rounds 1000 --seed 42 --output build/load.jsonl
+python3 -B bench/load.py --build build/release --input build/load.jsonl \
+  --profile burst --rate 50000 --service-us 6 --dir build/burst-test
+```
+
+负载按命令数量分成三段，每秒计划到达 5 万、40 万、5 万条。每条命令额外增加 6 微秒服务时间用于校准。打开 `report.json`，对比各阶段结束时的待确认数 `pending_at_end` 和尚未入队数 `unsent_at_end`。检查 `counts.unfinished`、`counts.timed_out` 和分位数的样本量，避免遗漏尚未完成的慢请求。
+
+用 `--candidate build/release --pairs 5` 加入同版本对照，去掉延迟参数可观察误报。正式测量用 `--cpus 2,4` 等参数指定本机可用的两个不同物理核心。该工具只验证本机内存确认路径。完整口径、阈值与复测数据见[压测指南](../bench/load.md)。

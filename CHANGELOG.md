@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0 — 2026-12-16
+
+- Run [scheduled load tests](bench/load.md) on Linux. Fixed, stepped and
+  burst arrivals expose sender lag, queueing and post-burst recovery.
+- Save per-command timing traces and report rejections, late acknowledgements,
+  unfinished work and separate command and trade rates.
+- Compare paired runs against local variation. Calibrate with deliberate
+  delays or repeat the price-level cache experiment. CI checks accounting
+  and reproducibility without enforcing machine-specific latency limits.
+- The new tool measures a local indexed engine with volatile acknowledgements.
+  Existing commands, log formats and adapter protocol remain unchanged.
+
 ## 0.8.0 — 2026-12-16
 
 - Connect a trusted Linux process to compare, replay or feed over a versioned

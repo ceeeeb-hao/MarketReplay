@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(MarketReplay VERSION 0.8.0 LANGUAGES CXX)
+project(MarketReplay VERSION 0.9.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(market_replay src/reference/order_book.cpp src/session/session.cpp
@@ -33,6 +33,13 @@ if(MARKETREPLAY_BUILD_CLI)
         target_include_directories(marketreplay_adapter PRIVATE src/cli)
         target_link_libraries(marketreplay_adapter PRIVATE replay_cli)
         target_include_directories(replay_cli PRIVATE src/cli)
+        add_executable(marketreplay_load bench/load.cpp)
+        target_include_directories(marketreplay_load PRIVATE src/cli)
+        target_link_libraries(marketreplay_load PRIVATE replay_cli)
+        target_compile_definitions(marketreplay_load PRIVATE
+            MR_VERSION="${PROJECT_VERSION}" MR_BUILD="$<CONFIG>"
+            MR_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
+            MR_LEVEL_CACHE=$<BOOL:${MARKETREPLAY_CACHE_LEVEL}>)
     endif()
     target_link_libraries(replay_cli PUBLIC market_replay)
     add_executable(marketreplay src/cli/main.cpp)
@@ -40,11 +47,13 @@ if(MARKETREPLAY_BUILD_CLI)
     add_executable(marketreplay_bench bench/main.cpp)
     target_include_directories(marketreplay_bench PRIVATE src/cli)
     target_link_libraries(marketreplay_bench PRIVATE replay_cli)
-    # Count scalar operator new calls only in the single-threaded benchmark.
+    # Each benchmark process is single threaded. Keep counters out of the CLI.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8
        AND NOT BUILD_SHARED_LIBS AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_definitions(marketreplay_bench PRIVATE COUNT_SCALAR_NEW)
-        target_link_options(marketreplay_bench PRIVATE "LINKER:--wrap=_Znwm")
+        foreach(target IN ITEMS marketreplay_bench marketreplay_load)
+            target_compile_definitions(${target} PRIVATE COUNT_SCALAR_NEW)
+            target_link_options(${target} PRIVATE "LINKER:--wrap=_Znwm")
+        endforeach()
     endif()
     if(nlohmann_json_FOUND)
         target_link_libraries(replay_cli PUBLIC nlohmann_json::nlohmann_json)
@@ -64,6 +73,12 @@ if(BUILD_TESTING)
     if(MARKETREPLAY_BUILD_CLI)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+            foreach(case IN ITEMS schedule accounting overload regression)
+                add_test(NAME load.${case} COMMAND ${Python3_EXECUTABLE} -B
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/load_test.py
+                    $<TARGET_FILE_DIR:marketreplay_load> ${case})
+                set_tests_properties(load.${case} PROPERTIES TIMEOUT 60)
+            endforeach()
             foreach(case IN ITEMS equivalence handshake restart timeout frames depth)
                 add_test(NAME adapter.${case} COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/adapter.py $<TARGET_FILE:marketreplay>
