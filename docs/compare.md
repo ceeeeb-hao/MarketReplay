@@ -1,6 +1,6 @@
 # Comparing matching engines
 
-Run from the repository root after following the [build instructions](../README.md#build-and-test).
+Run from the repository root after following the [build instructions](build.md).
 
 ```sh
 ./build/release/marketreplay compare --reference reference --candidate indexed --mode full --input examples/fifo.jsonl
@@ -33,7 +33,7 @@ The command writes one JSON object to stdout or a new file passed via
 | Exit | Meaning |
 | --- | --- |
 | 0 | Match through clean EOF. `commands` counts compared rows. |
-| 1 | First observed divergence. The suffix after this command has not been read. |
+| 1 | First observed divergence. External adapters may have processed later commands within the same batch. |
 | 2 | Invalid options or malformed input. Log errors include a physical line number. |
 | 3 | File I/O, engine or observation failure. A mid-run failure reports the last matched sequence. |
 
@@ -82,7 +82,7 @@ capabilities before processing commands and never silently narrows a mode.
 
 A new adapter must implement reset, apply, visibility and the observation
 methods. Snapshots own their data. Keep the driver single-threaded, discard
-state after an execution failure and reset before the next run. The CLI
-currently selects only built-in engines. The shared parser and serializer
+state after an execution failure and reset before the next run. Linux users can
+also connect a [standalone executable](adapter.md). The shared parser and serializer
 are covered by the earlier replay fixtures. Comparison includes snapshot
 and JSON construction costs and is unsuitable for benchmarking engine latency.

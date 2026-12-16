@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0 — 2026-12-16
+
+- Connect a trusted Linux process to compare, replay or feed over a versioned
+  stdin/stdout protocol. Includes an indexed example, capability negotiation,
+  bounded batches, deadlines and one verified prefix rebuild on disconnect.
+- Publish sequenced price-level snapshots and deltas. Simulate a dropped update
+  and resume from a verified snapshot, including at the end of a log.
+- Reorganize the [project overview](README.md) and split out the [build guide](docs/build.md),
+  [session rules](docs/session.md) and [adapter contract](docs/adapter.md).
+- The transport is local and volatile. TCP and durable external delivery remain
+  out of scope. Command format 1 and matching rules 0.2.0 remain unchanged.
+
 ## 0.7.0 — 2026-12-16
 
 - Added Linux crash matrices with isolated runs, repeat counts, seeded ordering, deadlines and failure frequencies.

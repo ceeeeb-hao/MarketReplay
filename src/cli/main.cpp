@@ -1,4 +1,5 @@
 #include "log.hpp"
+#include "reader.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -22,7 +23,10 @@ namespace {
 using namespace marketreplay::cli;
 
 constexpr auto usage =
+    "marketreplay feed --input FILE [--drop-at N] [--output FILE]\n"
 #ifdef __linux__
+    "Linux: compare, replay (max speed) and feed also accept --adapter PATH "
+    "[--batch-size 1..64] [--timeout-ms N] instead of a built-in engine\n"
     "marketreplay matrix --input FILE [--at all|N,...] [--stages all|NAME,...] "
     "[--seed N] [--repeat N] [--timeout-ms N]\n"
     "marketreplay verify-recovery --input FILE --crash-at N --stage NAME [--dir NEW_DIR]\n"
@@ -36,7 +40,8 @@ constexpr auto usage =
     "marketreplay compare --input FILE [--reference reference] [--candidate indexed] "
     "[--mode full|trades|aggregate] [--output FILE]\n"
     "marketreplay replay --input FILE [--engine reference] [--speed max|N] [--output FILE]\n"
-    "marketreplay generate --scenario fifo|sweep|cancel|retry [--seed N] [--rounds N] [--output FILE]\n";
+    "marketreplay generate --scenario fifo|sweep|cancel|retry [--seed N] [--rounds N] [--output "
+    "FILE]\n";
 
 std::unique_ptr<marketreplay::Engine> make_candidate(const std::string& name) {
     if (name == "indexed") return marketreplay::make_indexed();
@@ -73,6 +78,21 @@ int run(int argc, char** argv) {
         file.exceptions(std::ios::failbit | std::ios::badbit);
         file.open(path, std::ios::binary);
         return file;
+    };
+
+    auto adapter = [&](std::string_view mode, const std::string& source) -> ViewSource {
+#ifdef __linux__
+        if (options.contains("--adapter")) {
+            auto executable = take("--adapter", "");
+            auto batch = decimal<unsigned>(take("--batch-size", "1"), "batch-size");
+            auto timeout = decimal<unsigned>(take("--timeout-ms", "5000"), "timeout-ms");
+            return external_source(executable, source, std::string(mode), batch, timeout);
+        }
+#else
+        (void)mode;
+        (void)source;
+#endif
+        return {};
     };
 
     int status = 0;
@@ -145,23 +165,33 @@ int run(int argc, char** argv) {
         inspect_recovery(output(), dir);
     } else
 #endif
-    if (action == "compare") {
+        if (action == "feed") {
+        auto source = take("--input", "");
+        auto drop = decimal<marketreplay::Sequence>(take("--drop-at", "0"), "drop-at");
+        std::ifstream input(source, std::ios::binary);
+        if (!input) throw std::invalid_argument("cannot open input");
+        auto next = adapter("aggregate", source);
+        feed(input, output(), drop, std::move(next));
+    } else if (action == "compare") {
         if (take("--reference", "reference") != "reference")
             throw std::invalid_argument("unknown reference engine");
-        auto name = take("--candidate", "indexed");
         auto mode = take("--mode", "full");
         if (mode != "full" && mode != "trades" && mode != "aggregate")
             throw std::invalid_argument("expected --mode full|trades|aggregate");
         auto reference = marketreplay::make_reference();
-        auto candidate = make_candidate(name);
         auto source = take("--input", "");
         if (source.empty()) throw std::invalid_argument("missing --input");
         std::ifstream input(source, std::ios::binary);
         if (!input) throw std::runtime_error("cannot open input: " + source);
-        status = compare(input, output(), *reference, *candidate, name, mode);
+        if (auto next = adapter(mode, source)) {
+            status = compare_views(input, output(), *reference, std::move(next), "external", mode,
+                                   Deadline::max());
+        } else {
+            auto name = take("--candidate", "indexed");
+            auto candidate = make_candidate(name);
+            status = compare(input, output(), *reference, *candidate, name, mode);
+        }
     } else if (action == "replay") {
-        if (take("--engine", "reference") != "reference")
-            throw std::invalid_argument("only --engine reference is supported");
         auto speed = take("--speed", "max");
         auto factor = speed == "max" ? 0 : decimal<std::uint64_t>(speed, "speed");
         if (speed != "max" && !factor) throw std::invalid_argument("speed must be positive");
@@ -169,7 +199,14 @@ int run(int argc, char** argv) {
         if (source.empty()) throw std::invalid_argument("missing --input");
         std::ifstream input(source, std::ios::binary);
         if (!input) throw std::invalid_argument("cannot open input: " + source);
-        replay(input, output(), factor);
+        if (auto next = adapter("full", source)) {
+            if (factor) throw std::invalid_argument("external replay requires --speed max");
+            replay_views(input, output(), std::move(next));
+        } else {
+            if (take("--engine", "reference") != "reference")
+                throw std::invalid_argument("only --engine reference is supported");
+            replay(input, output(), factor);
+        }
     } else if (action == "generate") {
         auto scenario = take("--scenario", "");
         if (scenario != "fifo" && scenario != "sweep" && scenario != "cancel" && scenario != "retry")

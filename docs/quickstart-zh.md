@@ -16,7 +16,7 @@ Windows 使用 LLVM-MinGW 时，将 clang++、mingw32-make、CMake 加入 PATH�
 
 ## 先比较两套正常实现
 
-Linux 也可以使用[与 CI 相同的构建脚本](../README.md#linux-test-profiles)。例如执行
+Linux 也可以使用[与 CI 相同的构建脚本](build.md#linux-test-profiles)。例如执行
 `bash scripts/test-linux.sh gcc-release` 后，将下方命令中的 `build/release`
 换成 `build/gcc-release`。Clang 如果报找不到 `-lstdc++`，先用
 `clang++-18 -v` 确认它选中的 GCC 版本，再安装对应版本的 libstdc++ 开发包。
@@ -88,6 +88,19 @@ Linux 上可以组合多个序号和故障点。下面的命令运行 2 个序�
 父进程在第 3 条命令的预写日志（WAL）同步后终止写入子进程，此时只收到 2 条确认。恢复阶段只使用快照和 WAL。报告里的 `recovered.watermark` 应为 3，卖单 40 仍在卖单 30 前面。再次投递第 3 条后，`duplicate_deliveries` 为 1，`duplicate_trades` 为 0。
 
 验证器随后继续执行第 4 条。第二个命令只读检查最终目录，水位应为 4。每次验证请用一个新目录，省略 `--dir` 可使用临时目录。把阶段换成 `mid-frame` 可以观察半帧被忽略，换成 `before-rename` 或 `after-rename` 可以比较快照切换前后。详见[恢复指南](recovery.md)。仅验证 Linux 单写者进程退出，不承诺断电恢复或消息恰好投递一次。
+
+## 接入独立进程与验证行情
+
+Linux 上可以将候选引擎换成独立进程。示例程序通过标准输入输出运行索引引擎，下面的命令把四条委托合并发出，并在每条执行后分别比较回执、队列和活动订单 ID。
+
+```sh
+./build/release/marketreplay compare --input examples/fifo.jsonl --adapter ./build/release/marketreplay_adapter --batch-size 4
+./build/release/marketreplay feed --input examples/fifo.jsonl --drop-at 2
+```
+
+第一条应返回 `match`。第二条也适用于 Windows。它模拟第 2 条行情丢失，第 3 条直接发布 14 手的完整快照，第 4 条再更新为 8 手。增量给出变动价位的最新总量，零表示删除该价位。
+
+适配器只用于可重置的离线仿真。批次中途断连后，驱动器可重启一次，静默重放已确认的前缀并核对指纹，再重试中断的批次。外部进程回报只表示内存中已执行。详见[协议和交付边界](adapter.md)。
 
 ## 复测一次优化
 

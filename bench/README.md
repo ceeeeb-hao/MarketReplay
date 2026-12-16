@@ -22,7 +22,7 @@ identical to v0.4.0 for this file. Both builds use the v0.5.0 driver and tests.
 ## Reproduce on Linux
 
 Use a clone with both tags, Git, tar, util-linux, Python 3.12 and the
-[Linux build dependencies](../README.md#linux-test-profiles). From the root,
+[Linux build dependencies](../docs/build.md#linux-test-profiles). From the root,
 choose a permitted CPU and a new output directory. The script leaves the
 checkout intact and builds two separate trees.
 

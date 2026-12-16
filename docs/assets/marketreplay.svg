@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="192" viewBox="0 0 960 192" role="img" aria-labelledby="title desc">
+  <title id="title">MarketReplay</title>
+  <desc id="desc">Two order queues agree at steps one and two. At step three the reference keeps order 40 first, while the candidate puts order 30 first.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="0.3">
+      <stop stop-color="#0a172b"/>
+      <stop offset="1" stop-color="#132c40"/>
+    </linearGradient>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#6683a0" opacity=".35"/>
+    </pattern>
+  </defs>
+  <rect width="960" height="192" rx="16" fill="url(#bg)"/>
+  <rect x="512" width="432" height="192" fill="url(#dots)"/>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M80 61 52 87l28 26M109 61 81 87l28 26" stroke="#59e3c3" stroke-width="11"/>
+    <path d="M539 96H681C723 96 727 56 765 56H816" stroke="#59e3c3" stroke-width="4"/>
+    <path d="M681 96C723 96 727 136 765 136H816" stroke="#ffb66d" stroke-width="4"/>
+    <path d="M770 66V126" stroke="#8fa7c0" stroke-dasharray="3 5"/>
+    <g stroke="#59e3c3" stroke-width="4" fill="#0e2335">
+      <circle cx="570" cy="96" r="7"/><circle cx="657" cy="96" r="7"/>
+      <circle cx="770" cy="56" r="7"/><circle cx="770" cy="136" r="7" stroke="#ffb66d"/>
+    </g>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="137" y="106" font-size="56" letter-spacing="-2" font-weight="700" fill="#f2f7fe">Market<tspan fill="#59e3c3">Replay</tspan></text>
+    <text x="49" y="151" font-size="18" letter-spacing="2.6" fill="#b5cadc">MATCHING ENGINE VERIFICATION</text>
+  </g>
+  <g font-family="monospace" font-size="17" text-anchor="middle" fill="#bcd2e5">
+    <text x="570" y="76">01</text><text x="657" y="76">02</text>
+    <rect x="750" y="82" width="40" height="28" rx="6" fill="#28465a"/>
+    <text x="770" y="102" fill="white">03</text>
+    <g font-weight="bold" font-size="24">
+      <text x="864" y="64" fill="#59e3c3">#40</text>
+      <text x="864" y="144" fill="#ffb66d">#30</text>
+    </g>
+  </g>
+</svg>

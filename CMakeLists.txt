@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(MarketReplay VERSION 0.7.0 LANGUAGES CXX)
+project(MarketReplay VERSION 0.8.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(market_replay src/reference/order_book.cpp src/session/session.cpp
@@ -21,13 +21,17 @@ target_link_libraries(session_demo PRIVATE market_replay)
 option(MARKETREPLAY_BUILD_CLI "Build the JSONL command line tool" ON)
 if(MARKETREPLAY_BUILD_CLI)
     find_package(nlohmann_json 3.11 QUIET)
-    add_library(replay_cli STATIC src/cli/log.cpp src/cli/compare.cpp src/cli/shrink.cpp)
+    add_library(replay_cli STATIC src/cli/log.cpp src/cli/compare.cpp src/cli/shrink.cpp
+        src/cli/feed.cpp)
     target_compile_definitions(replay_cli PRIVATE MARKETREPLAY_VERSION="${PROJECT_VERSION}"
         MR_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
         MR_LEVEL_CACHE=$<BOOL:${MARKETREPLAY_CACHE_LEVEL}>)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(replay_cli PRIVATE src/recovery/codec.cpp src/recovery/journal.cpp
-            src/recovery/verify.cpp src/recovery/matrix.cpp)
+            src/recovery/verify.cpp src/recovery/matrix.cpp src/cli/external.cpp)
+        add_executable(marketreplay_adapter examples/adapter.cpp)
+        target_include_directories(marketreplay_adapter PRIVATE src/cli)
+        target_link_libraries(marketreplay_adapter PRIVATE replay_cli)
         target_include_directories(replay_cli PRIVATE src/cli)
     endif()
     target_link_libraries(replay_cli PUBLIC market_replay)
@@ -60,6 +64,12 @@ if(BUILD_TESTING)
     if(MARKETREPLAY_BUILD_CLI)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+            foreach(case IN ITEMS equivalence handshake restart timeout frames depth)
+                add_test(NAME adapter.${case} COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/adapter.py $<TARGET_FILE:marketreplay>
+                    $<TARGET_FILE:marketreplay_adapter> ${case})
+                set_tests_properties(adapter.${case} PROPERTIES TIMEOUT 45)
+            endforeach()
             foreach(case IN ITEMS noisy budgets matrix recovery identity)
                 add_test(NAME search.${case} COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/search.py $<TARGET_FILE:marketreplay>
@@ -86,6 +96,9 @@ if(BUILD_TESTING)
             target_compile_definitions(marketreplay_demo PRIVATE MARKETREPLAY_CACHE_LEVEL)
         endif()
         target_link_libraries(marketreplay_demo PRIVATE replay_cli)
+        add_test(NAME feed.gap COMMAND marketreplay feed
+            --input ${CMAKE_CURRENT_SOURCE_DIR}/examples/fifo.jsonl --drop-at 2)
+        set_tests_properties(feed.gap PROPERTIES PASS_REGULAR_EXPRESSION "\"seq\":\"3\",\"type\":\"snapshot\"")
         foreach(case IN ITEMS match fifo price index errors)
             add_test(NAME compare.${case} COMMAND ${CMAKE_COMMAND}
                 -Dcli=$<TARGET_FILE:marketreplay> -Ddemo=$<TARGET_FILE:marketreplay_demo>

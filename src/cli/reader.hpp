@@ -3,6 +3,8 @@
 #include "marketreplay/engine.hpp"
 
 #include <nlohmann/json.hpp>
+#include <chrono>
+#include <functional>
 #include <stdexcept>
 
 namespace marketreplay::cli {
@@ -39,7 +41,22 @@ Json result(const Json& row, const Receipt& receipt);
 Json queue(const std::vector<Order>& orders);
 Json trade_rows(std::span<const Trade> trades);
 
+// A transport delivers the original validated event alongside its candidate view.
+struct Observation {
+    Event event;
+    Json view;
+};
+using ViewSource = std::function<std::optional<Observation>(LogReader&)>;
+Json observe(Engine& engine, const Event& event, std::string_view mode);
+int compare_views(std::istream& input, std::ostream& output, Engine& reference, ViewSource next,
+                  std::string_view name, std::string_view mode,
+                  std::chrono::steady_clock::time_point deadline);
+void feed(std::istream& input, std::ostream& output, Sequence drop, ViewSource next);
+void replay_views(std::istream& input, std::ostream& output, ViewSource next);
+
 #ifdef __linux__
+ViewSource external_source(std::string executable, std::string path, std::string mode,
+                           unsigned batch, unsigned timeout_ms);
 Json recovery_trial(const std::string& log, Sequence at, std::string_view stage,
                     unsigned timeout_ms, void (*hook)(const std::string&));
 #endif

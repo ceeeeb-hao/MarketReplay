@@ -22,7 +22,7 @@ identifiers, credentials or proprietary traces.
   the edits and inspect `git clang-format --diff --binary clang-format-18`.
 - Add a focused regression case. Tests must work with assertions disabled.
   Keep deliberate faults inside the teaching target.
-- Run the [Linux test profiles](README.md#linux-test-profiles) or the portable
+- Run the [Linux test profiles](docs/build.md#linux-test-profiles) or the portable
   CMake steps. Report what was tested and any skipped configurations.
 - Document visible changes in the changelog. For performance claims include
   reproducible measurements and verify semantics on the same input first.

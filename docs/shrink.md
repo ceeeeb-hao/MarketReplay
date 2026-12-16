@@ -7,7 +7,7 @@ standalone case. Both use the existing [JSONL input format](jsonl.md).
 ## A queue error in 1,004 commands
 
 Build with tests enabled for the teaching executable. Run from the repo root
-with the [Release build](../README.md#build-and-test). Use fresh directories
+with the [Release build](build.md). Use fresh directories
 each time. These shell examples assume Python 3.
 
 ```sh

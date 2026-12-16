@@ -25,10 +25,12 @@ Json levels(const Engine& engine, Side side) {
     return rows;
 }
 
+} // namespace
+
 // Construct only the selected view. A trade-only check must not infer
 // agreement about queue position, acknowledgements or retry history.
-Json observe(const Engine& engine, const Event& event, const Receipt& receipt,
-             std::string_view mode) {
+Json observe(Engine& engine, const Event& event, std::string_view mode) {
+    auto receipt = engine.apply(event.seq, event.id, event.command);
     if (mode == "aggregate")
         return {{"bids", levels(engine, Side::buy)}, {"asks", levels(engine, Side::sell)}};
     if (mode == "trades") return {{"trades", trade_rows(receipt.new_trades())}};
@@ -39,10 +41,14 @@ Json observe(const Engine& engine, const Event& event, const Receipt& receipt,
             {"bids", queue(engine.snapshot(Side::buy))}};
 }
 
+namespace {
 // Both observations use the same schema. Prefer receipt differences over
 // their downstream queue effects. Array positions are zero-based.
 Json difference(const Json& a, const Json& b, const std::string& path = "") {
-    if (a.is_object()) {
+    if (a.type() != b.type()) return {{"field", path}, {"expected", a}, {"actual", b}};
+    if (a.is_object() && a.size() == b.size()) {
+        for (const auto& key : a.items())
+            if (!b.contains(key.key())) return {{"field", path}, {"expected", a}, {"actual", b}};
         if (path.empty() && a.contains("receipt") && a.at("receipt") != b.at("receipt"))
             return difference(a.at("receipt"), b.at("receipt"), "receipt");
         for (const auto& [key, value] : a.items())
@@ -59,13 +65,27 @@ Json difference(const Json& a, const Json& b, const std::string& path = "") {
     }
     return {{"field", path}, {"expected", a}, {"actual", b}};
 }
-}  // namespace
+} // namespace
 
 int compare(std::istream& input, std::ostream& output, Engine& reference,
             Engine& candidate, std::string_view candidate_name, std::string_view mode,
             Deadline deadline) {
-    auto checked = scope(mode, reference.visibility());
     scope(mode, candidate.visibility());
+    candidate.reset();
+    return compare_views(
+        input, output, reference,
+        [&](LogReader& reader) -> std::optional<Observation> {
+            auto event = reader.next();
+            if (!event) return std::nullopt;
+            auto view = observe(candidate, *event, mode);
+            return Observation{std::move(*event), std::move(view)};
+        },
+        candidate_name, mode, deadline);
+}
+
+int compare_views(std::istream& input, std::ostream& output, Engine& reference, ViewSource next,
+                  std::string_view candidate_name, std::string_view mode, Deadline deadline) {
+    auto checked = scope(mode, reference.visibility());
     LogReader reader(input);
     Json report{{"mode", mode}, {"scope", checked}, {"header", reader.header()},
                 {"reference", "reference"}, {"candidate", candidate_name}};
@@ -73,16 +93,12 @@ int compare(std::istream& input, std::ostream& output, Engine& reference,
     std::deque<Json> context;
     try {
         reference.reset();
-        candidate.reset();
-        while (const auto event = reader.next()) {
+        while (auto item = next(reader)) {
             if (deadline != Deadline::max() && std::chrono::steady_clock::now() >= deadline)
                 throw TimedOut{};
-            // Parse once and give the same immutable input to both engines.
-            // Stop at the first unequal observation, without reading ahead.
-            auto left = reference.apply(event->seq, event->id, event->command);
-            auto right = candidate.apply(event->seq, event->id, event->command);
-            auto expected = observe(reference, *event, left, mode);
-            auto actual = observe(candidate, *event, right, mode);
+            const auto* event = &item->event;
+            auto expected = observe(reference, *event, mode);
+            auto& actual = item->view;
             context.push_back(event->row);
             if (context.size() > 4) context.pop_front();
             if (expected != actual) {

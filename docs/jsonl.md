@@ -52,7 +52,7 @@ rejections produce receipts and replay continues.
   when combining runs.
 - **replayed** is a boolean. On retry the receipt retains historical trades
   and cancelled lots. Only new_trade_count and newly_cancelled describe fresh
-  effects, both zero for retries. See the [session rules](../README.md#session-rules-020).
+  effects, both zero for retries. See the [session rules](session.md#session-rules-020).
 - **book** ends a successful run with the watermark and two arrays, bids and
   asks, each best price first and FIFO within a price. Quantity is the remainder.
 
