@@ -8,11 +8,31 @@
 
 ```sh
 cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-cmake --build build/release --parallel
+cmake --build build/release --parallel 4
 ctest --test-dir build/release --output-on-failure
 ```
 
 Windows 使用 LLVM-MinGW 时，将 clang++、mingw32-make、CMake 加入 PATH，首次配置时在第一行末尾加上 `-G "MinGW Makefiles" -DCMAKE_CXX_COMPILER=clang++`。切换工具链时另选空构建目录。
+
+## 安装与独立验收
+
+使用 [v1.0.0 源码](https://github.com/ceeeeb-hao/MarketReplay/tree/v1.0.0) 和上面的构建目录，执行以下命令安装到项目下的本地目录。Windows 下请使用实际构建路径和 `marketreplay.exe`。
+
+```sh
+cmake --install build/release --prefix build/install
+build/install/bin/marketreplay --version --json
+build/install/bin/marketreplay compare --input build/install/share/marketreplay/examples/fifo.jsonl
+```
+
+Linux 上可以只带走整个安装目录，用 Python 3.8 以上版本在新目录复验。无需测试版二进制或第三方 Python 包。
+
+```sh
+python3 build/install/share/marketreplay/examples/acceptance/check.py build/install/bin/marketreplay
+```
+
+脚本先接入独立的 Python 撮合实现，再接入故意破坏 FIFO 的版本，最后单独验证内置写入进程崩溃后的恢复。预期完整比较在第 3 条报告队首错误，成交比较在第 4 条报告成交方错误，聚合比较仍然通过。恢复水位为 3，重试新增成交数为 0，最终水位为 4。末行应为 `PASS`。
+
+`--version --json` 中程序版本为 `1.0.0`，日志格式仍为 `1`，规则仍为 `0.2.0`。Linux 的进程协议为 `1`，其他平台显示 `null`。旧版有效命令日志无需改头部。外部引擎漏传回执字段、把数字字符串写成数字等情况现在由比较器返回 3，合法回报与参考结果不同时返回 1。详见[稳定契约与迁移说明](compatibility.md)。
 
 ## 先比较两套正常实现
 

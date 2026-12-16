@@ -1,4 +1,5 @@
 #include "channel.hpp"
+#include "log.hpp"
 
 #include <algorithm>
 #include <deque>
@@ -7,6 +8,51 @@
 namespace marketreplay::cli {
 namespace {
 using Batch = std::vector<Event>;
+
+// Distinguish a broken wire contract (exit 3) from a valid but different
+// matching decision (exit 1). Values, order and multiplicity are compared later.
+template <typename T> void numeric(const Json& value, const char* field) {
+    if (!value.is_string())
+        throw std::runtime_error(std::string(field) + ": expected decimal string");
+    decimal<T>(value.get_ref<const std::string&>(), field);
+}
+
+const Json& array_field(const Json& object, const char* key) {
+    const auto& values = object.at(key);
+    if (!values.is_array()) throw std::runtime_error(std::string(key) + ": expected array");
+    return values;
+}
+
+void validate_trades(const Json& object) {
+    for (const auto& trade : array_field(object, "trades")) {
+        numeric<OrderId>(trade.at("maker"), "maker");
+        numeric<OrderId>(trade.at("taker"), "taker");
+        numeric<Price>(trade.at("price"), "price");
+        numeric<Quantity>(trade.at("quantity"), "quantity");
+    }
+}
+
+void validate_view(const Json& view, std::string_view mode) {
+    if (mode == "trades") return validate_trades(view);
+    for (auto side : {"asks", "bids"}) {
+        for (const auto& row : array_field(view, side)) {
+            numeric<Price>(row.at("price"), "price");
+            numeric<Quantity>(row.at("quantity"), "quantity");
+            if (mode == "full") numeric<OrderId>(row.at("order_id"), "order_id");
+        }
+    }
+    if (mode == "aggregate") return;
+    for (const auto& id : array_field(view, "active_ids")) numeric<OrderId>(id, "active_ids");
+    const auto& receipt = view.at("receipt");
+    if (receipt.at("type") != "receipt" || !receipt.at("replayed").is_boolean() ||
+        !receipt.at("outcome").is_string())
+        throw std::runtime_error("invalid receipt type, replayed flag or outcome");
+    for (auto key : {"seq", "original_seq", "time_us", "command_id", "order_id", "new_trade_count"})
+        numeric<std::uint64_t>(receipt.at(key), key);
+    for (auto key : {"remaining", "cancelled", "newly_cancelled"})
+        numeric<Quantity>(receipt.at(key), key);
+    validate_trades(receipt);
+}
 
 class Adapter {
     std::string executable_, path_, mode_;
@@ -49,14 +95,14 @@ class Adapter {
             throw std::runtime_error("invalid adapter acknowledgement");
         for (std::size_t i = 0; i < batch.size(); ++i) {
             auto& item = items.at(i);
-            auto& view = item.at("view");
-            if (item.at("seq") != batch[i].row.at("seq") || !view.is_object() ||
-                (mode_ == "trades" && !view.at("trades").is_array()) ||
-                (mode_ != "trades" &&
-                 (!view.at("asks").is_array() || !view.at("bids").is_array())) ||
-                (mode_ == "full" &&
-                 (!view.at("receipt").is_object() || !view.at("active_ids").is_array())))
-                throw std::runtime_error("invalid adapter observation");
+            try {
+                if (item.at("seq") != batch[i].row.at("seq"))
+                    throw std::runtime_error("out-of-order sequence");
+                validate_view(item.at("view"), mode_);
+            } catch (const std::exception& e) {
+                throw std::runtime_error("invalid adapter observation at seq " +
+                                         std::to_string(batch[i].seq) + ": " + e.what());
+            }
         }
         // Keep a bounded accidental-drift check, not a history of every book.
         for (const auto& bytes : {rows.dump(), items.dump()})

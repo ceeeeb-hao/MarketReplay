@@ -49,6 +49,12 @@ with subprocess.Popen([{adapter!r}], stdin=subprocess.PIPE, stdout=subprocess.PI
         else:
             items = response["items"]
             if fault == "wrong-seq": items[0]["seq"] = "0"
+            if fault == "missing-lots": del items[0]["view"]["asks"][0]["quantity"]
+            if fault == "numeric-id": items[0]["view"]["active_ids"][0] = 40
+            if fault == "bad-decimal": items[0]["view"]["receipt"]["remaining"] = "010"
+            if fault == "bad-flag": items[0]["view"]["receipt"]["replayed"] = "false"
+            if fault == "missing-maker" and items[0]["seq"] == "3":
+                del items[0]["view"]["receipt"]["trades"][0]["maker"]
             if fault == "short": items.pop()
             if fault == "ack": response["type"] = "received"
             if fault == "drift" and restarted: items[0]["view"]["asks"] = []
@@ -115,6 +121,10 @@ with tempfile.TemporaryDirectory() as directory:
         assert run("replay", peer=proxy("split")) == run("replay")
         for fault in ("wrong-seq", "short", "ack", "duplicate"):
             run("compare", peer=proxy(fault), rc=3)
+        for fault in ("missing-lots", "numeric-id", "bad-decimal", "bad-flag", "missing-maker"):
+            message = run("compare", peer=proxy(fault), rc=3)
+            if b"invalid adapter observation at seq" not in message:
+                raise AssertionError(message)
         report = json.loads(run("compare", peer=proxy("reverse"), rc=1))
         assert report["seq"] == "3" and report["difference"]["field"] == "asks[0].order_id"
     elif case == "depth":

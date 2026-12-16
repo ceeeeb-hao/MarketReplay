@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.0 — 2026-12-16
+
+MarketReplay 1.0 establishes the [1.x CLI and file contracts](docs/compatibility.md).
+The project covers offline replay and verification for a single instrument.
+
+- Install the CLI with CMake and inspect supported versions with
+  `marketreplay --version --json`. Existing format-1 logs, rules 0.2.0
+  and Linux protocol 1 retain their version numbers.
+- Run the [standalone Linux exercise](examples/acceptance/README.md) with
+  Python 3.8+. It covers a second matching implementation, an intentional
+  FIFO error and the built-in writer recovery check.
+- Verify [historical fixtures](tests/history/README.md) from v0.3, v0.4
+  and v0.8 in CTest, including builds without Git history.
+- Migration: malformed nested adapter values now fail comparison with exit
+  3 instead of appearing as matching differences. Unknown subcommands
+  return 2. Keep numbers as decimal strings and replay flags as booleans.
+- The C++ ABI, persistence files, benchmark output and teaching variants
+  remain outside the compatibility guarantee.
+
 ## 0.9.0 — 2026-12-16
 
 - Run [scheduled load tests](bench/load.md) on Linux. Fixed, stepped and

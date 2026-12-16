@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(MarketReplay VERSION 0.9.0 LANGUAGES CXX)
+project(MarketReplay VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(market_replay src/reference/order_book.cpp src/session/session.cpp
@@ -43,7 +43,23 @@ if(MARKETREPLAY_BUILD_CLI)
     endif()
     target_link_libraries(replay_cli PUBLIC market_replay)
     add_executable(marketreplay src/cli/main.cpp)
+    target_compile_definitions(marketreplay PRIVATE MARKETREPLAY_VERSION="${PROJECT_VERSION}")
     target_link_libraries(marketreplay PRIVATE replay_cli)
+    # Install the CLI and a standalone acceptance kit. The C++ ABI and
+    # benchmark executables remain development interfaces.
+    install(TARGETS marketreplay RUNTIME DESTINATION bin)
+    install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION share/marketreplay)
+    install(FILES examples/fifo.jsonl examples/session.jsonl DESTINATION share/marketreplay/examples)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        if(BUILD_SHARED_LIBS)
+            install(TARGETS market_replay LIBRARY DESTINATION lib)
+            set_target_properties(marketreplay PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+        endif()
+        install(PROGRAMS examples/acceptance/python_engine.py examples/acceptance/fifo_bug.py
+            examples/acceptance/check.py DESTINATION share/marketreplay/examples/acceptance)
+        install(FILES examples/acceptance/README.md examples/acceptance/expected.json
+            DESTINATION share/marketreplay/examples/acceptance)
+    endif()
     add_executable(marketreplay_bench bench/main.cpp)
     target_include_directories(marketreplay_bench PRIVATE src/cli)
     target_link_libraries(marketreplay_bench PRIVATE replay_cli)
@@ -73,6 +89,12 @@ if(BUILD_TESTING)
     if(MARKETREPLAY_BUILD_CLI)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+            add_test(NAME contract.install COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/install.py ${CMAKE_COMMAND}
+                ${CMAKE_CURRENT_BINARY_DIR} $<CONFIG>)
+            add_test(NAME contract.python COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/python_peer.py $<TARGET_FILE:marketreplay>)
+            set_tests_properties(contract.install contract.python PROPERTIES TIMEOUT 90)
             foreach(case IN ITEMS schedule accounting overload regression)
                 add_test(NAME load.${case} COMMAND ${Python3_EXECUTABLE} -B
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/load_test.py
@@ -106,7 +128,11 @@ if(BUILD_TESTING)
         set_tests_properties(bench.fifo PROPERTIES PASS_REGULAR_EXPRESSION "\"trades\":2")
         # Only the teaching executable compiles the fault injection sites.
         add_executable(marketreplay_demo src/cli/main.cpp src/indexed/engine.cpp)
-        target_compile_definitions(marketreplay_demo PRIVATE MARKETREPLAY_TEST_FAULTS)
+        target_compile_definitions(marketreplay_demo PRIVATE MARKETREPLAY_TEST_FAULTS
+            MARKETREPLAY_VERSION="${PROJECT_VERSION}")
+        add_test(NAME contract.history COMMAND ${CMAKE_COMMAND}
+            -Dcli=$<TARGET_FILE:marketreplay> -Ddemo=$<TARGET_FILE:marketreplay_demo>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/history.cmake)
         if(MARKETREPLAY_CACHE_LEVEL)
             target_compile_definitions(marketreplay_demo PRIVATE MARKETREPLAY_CACHE_LEVEL)
         endif()

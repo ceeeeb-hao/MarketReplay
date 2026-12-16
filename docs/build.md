@@ -20,6 +20,36 @@ Use a fresh build directory and configure with
 `cmake -S . -B build/win -G "MinGW Makefiles" -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release`.
 Build and test with the same directory, then run `./build/win/fifo_demo.exe`.
 
+## Install the CLI
+
+From the repository root after the Release build above, choose a fresh prefix.
+No administrator privileges are needed for this local installation.
+
+```sh
+cmake --install build/release --prefix "$PWD/build/install"
+build/install/bin/marketreplay --version --json
+build/install/bin/marketreplay compare --input build/install/share/marketreplay/examples/fifo.jsonl
+```
+
+The CLI installs to `bin`. Notices and synthetic logs live under
+`share/marketreplay`. The demo, benchmarks and C++ headers remain in the
+source or build tree. The examples above use the default static build.
+On Windows use the matching build directory, `--prefix build/install` and
+`build/install/bin/marketreplay.exe`. Keep your compiler runtime on PATH.
+
+Linux also installs a [standalone acceptance kit](../examples/acceptance/README.md).
+The following check requires Python 3.8+, executable files and a local
+temporary filesystem. Run it even if you configured with `-DBUILD_TESTING=OFF`.
+
+```sh
+python3 build/install/share/marketreplay/examples/acceptance/check.py build/install/bin/marketreplay
+```
+
+Expect `PASS` after the correct peer matches, the faulty peer produces
+the expected differences and the recovery harness verifies zero duplicate
+trades. Use [the compatibility guide](compatibility.md) for version discovery,
+exit codes and migration.
+
 ## Linux test profiles
 
 On Ubuntu 24.04, install the build dependencies for all four profiles.

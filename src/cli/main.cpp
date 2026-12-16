@@ -23,6 +23,8 @@ namespace {
 using namespace marketreplay::cli;
 
 constexpr auto usage =
+    "MarketReplay " MARKETREPLAY_VERSION " | offline matching engine verification\n"
+    "marketreplay --help | --version [--json]\n"
     "marketreplay feed --input FILE [--drop-at N] [--output FILE]\n"
 #ifdef __linux__
     "Linux: compare, replay (max speed) and feed also accept --adapter PATH "
@@ -226,7 +228,7 @@ int run(int argc, char** argv) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2 || std::string_view(argv[1]) == "--help") {
+    if (argc < 2 || (argc == 2 && std::string_view(argv[1]) == "--help")) {
         std::cout << usage;
         return argc < 2 ? 2 : 0;
     }
@@ -235,6 +237,31 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
     const std::string_view action = argv[1];
+    if (action == "--version") {
+        if (argc == 2) {
+            std::cout << "MarketReplay " MARKETREPLAY_VERSION "\n";
+        } else if (argc == 3 && std::string_view(argv[2]) == "--json") {
+            // The release, file format and matching rules evolve independently.
+            Json versions{{"version", MARKETREPLAY_VERSION},
+                          {"format", "1"},
+                          {"rules", marketreplay::Session::rules_version},
+                          {"adapter_protocol", nullptr}};
+#ifdef __linux__
+            versions["adapter_protocol"] = "1";
+#endif
+            std::cout << versions.dump() << '\n';
+        } else {
+            std::cerr << "usage: marketreplay --version [--json]\n";
+            return 2;
+        }
+        return std::cout ? 0 : 1;
+    }
+    if (action != "compare" && action != "matrix" && action != "shrink" && action != "feed" &&
+        action != "replay" && action != "generate" && action != "verify-recovery" &&
+        action != "inspect-recovery") {
+        std::cerr << usage;
+        return 2;
+    }
     const bool comparing = action == "compare" || action == "matrix" || action == "shrink";
     try {
         std::cout.exceptions(std::ios::failbit | std::ios::badbit);

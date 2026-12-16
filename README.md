@@ -9,7 +9,7 @@
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-315c90)](docs/build.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-62768c)](LICENSE)
 
-[Quick start](#quick-start) · [Connect an engine](docs/adapter.md) · [Examples](examples/) · [中文快速开始](docs/quickstart-zh.md)
+[Quick start](#quick-start) · [Connect an engine](docs/adapter.md) · [1.x compatibility](docs/compatibility.md) · [中文快速开始](docs/quickstart-zh.md)
 
 </div>
 
@@ -34,10 +34,10 @@ require Python 3.8+. See [build instructions](docs/build.md) for dependencies,
 Windows and offline builds.
 
 ```sh
-git clone https://github.com/ceeeeb-hao/MarketReplay.git
+git clone --branch v1.0.0 https://github.com/ceeeeb-hao/MarketReplay.git
 cd MarketReplay
 cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release
-cmake --build build/release --parallel
+cmake --build build/release --parallel 4
 ./build/release/marketreplay compare --input examples/fifo.jsonl
 ```
 
@@ -63,13 +63,18 @@ the same faulty engine passes. [See what each mode checks.](docs/compare.md)
 
 ## Bring your own engine
 
-On Linux, connect a local executable over stdin and stdout. The
-[example adapter](examples/adapter.cpp) runs the indexed engine in a separate process.
+On Linux, connect an executable over stdin and stdout. This
+[Python engine](examples/acceptance/python_engine.py) implements price-time
+priority, cancellation and retries using only the standard library.
 
 ```sh
 ./build/release/marketreplay compare --input examples/fifo.jsonl \
-  --adapter ./build/release/marketreplay_adapter --batch-size 4
+  --adapter ./examples/acceptance/python_engine.py --batch-size 4
 ```
+
+Expect a match. Try the [standalone exercise](examples/acceptance/README.md)
+to reproduce a queue bug and verify crash recovery with an
+[installed CLI](docs/build.md#install-the-cli).
 
 ## Explore
 
@@ -86,4 +91,4 @@ MarketReplay models one instrument per session with integer ticks, lots and
 price-time priority. Use synthetic orders and trusted offline adapters.
 The project has no live trading connection.
 
-[Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [nlohmann/json notice](https://github.com/nlohmann/json/blob/v3.11.3/LICENSE.MIT)
+[Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [nlohmann/json notice](THIRD_PARTY_NOTICES.md)

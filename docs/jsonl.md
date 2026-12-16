@@ -15,7 +15,7 @@ a round trip through tools that use floating-point JSON numbers.
 ```
 
 Use the header above with your own session and instrument labels. Each file
-starts a fresh session. Format 1 uses matching rules 0.2.0 even with CLI 0.3.0.
+starts a fresh session. Format 1 uses matching rules 0.2.0 throughout [CLI 1.x](compatibility.md).
 Keep the original command file for reproduction. It is separate from engine
 persistence and contains no proof that a command was committed.
 

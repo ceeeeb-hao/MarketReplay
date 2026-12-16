@@ -2,9 +2,11 @@
 
 Use a trusted local executable on Linux. A process can implement the wire
 format in any language. The driver owns input order, validation, the reference
-engine and comparison. The [sample peer](../examples/adapter.cpp) wraps the
-indexed engine and shares the C++ parser. It is an integration example, not an
-independent implementation of the protocol in a second language.
+engine and comparison. The [C++ peer](../examples/adapter.cpp) wraps the
+indexed engine and shares its parser. The [Python peer](../examples/acceptance/python_engine.py)
+implements matching independently. Both support all three modes. Use the
+[installed verification exercise](../examples/acceptance/README.md) for a
+known difference and expected results.
 
 After [building](build.md), run these commands from the repository root.
 
@@ -72,7 +74,10 @@ rejections. Return exactly one item per command, in order.
 | `trades` | `trades` as an ordered array of new fills with maker, taker, price and quantity. A retry produces an empty array. |
 | `full` | `receipt` as the [complete receipt](../tests/fifo.expected.jsonl), `active_ids` sorted numerically, `bids` and `asks` in price-time order. Queue entries contain order_id, price and quantity. |
 
-The driver validates the envelope, sequence and required containers. It
+The driver validates the envelope, sequence, nested fields, decimal types
+and replay flag. A malformed observation stops comparison with exit 3
+and the sequence being checked. A valid but different observation exits 1.
+The driver
 compares the entire view, including any extra fields. Object key order is
 irrelevant. Array order matters. A received frame alone confirms nothing.
 An `applied` response reports in-memory execution. It provides no durability
