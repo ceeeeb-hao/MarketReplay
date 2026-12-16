@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 — 2026-12-16
+
+- Added an indexed-engine benchmark, four deterministic workloads and paired Linux measurements against the v0.4.1 engine.
+- Added an optional price-level iterator cache for cancellations. Set `MARKETREPLAY_CACHE_LEVEL=ON` at configure time to test it. The existing index remains the default.
+- Added coverage for index growth, partial fills and price-level recreation. CI checks both index layouts and runs a benchmark smoke test without performance thresholds.
+- Existing logs, matching rules and comparison exit codes remain compatible. The benchmark loads the entire input into memory.
+
 ## 0.4.1 — 2026-12-16
 
 - Added reproducible Linux GCC and Clang builds, including ASan and UBSan, to CI and a local test script.

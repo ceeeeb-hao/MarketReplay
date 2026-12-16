@@ -61,6 +61,33 @@ void limits(Engine& engine) {
     check(engine.apply(1, 0, Order{id, buy, 1, 1}).result.remaining == 1, "reset history");
 }
 
+// Keep one partially filled maker alive across hash growth, a middle
+// cancellation and deletion/recreation of neighboring price levels.
+void locations(Engine& engine) {
+    for (auto side : {buy, sell}) {
+        engine.reset();
+        Sequence seq = 0;
+        auto apply = [&](Command cmd) {
+            ++seq;
+            return engine.apply(seq, seq, cmd);
+        };
+        for (OrderId id = 1; id <= 3; ++id)
+            apply(Order{id, side, 100, 5});
+        apply(Order{4, side == buy ? sell : buy, 100, 2});
+        for (OrderId id = 5; id < 1029; ++id)
+            apply(Order{id, side, 1000 + Price(id), 1});
+        check(apply(Cancel{2}).newly_cancelled() == 5, "middle node");
+        for (OrderId id = 5; id < 1029; ++id)
+            check(apply(Cancel{id}).newly_cancelled() == 1, "singleton level");
+        check(apply(Cancel{1}).newly_cancelled() == 3, "partially filled head");
+        check(apply(Cancel{3}).newly_cancelled() == 5, "last at level");
+        apply(Order{2000, side, 100, 8});
+        check(apply(Cancel{1}).result.outcome == already_cancelled, "stale cancellation");
+        check(engine.snapshot(side) == std::vector<Order>{{2000, side, 100, 8}}, "recreated level");
+        check(apply(Cancel{2000}).newly_cancelled() == 8 && engine.active_ids().empty(), "cleanup");
+    }
+}
+
 void mixed(Engine& reference, Engine& indexed) {
     reference.reset();
     indexed.reset();
@@ -92,6 +119,7 @@ int main(int argc, char** argv) {
         auto indexed = make_indexed();
         std::string_view name = argv[1];
         if (name == "mixed") mixed(*reference, *indexed);
+        else if (name == "locations") { locations(*reference); locations(*indexed); }
         else if (name == "lifecycle") { lifecycle(*reference); lifecycle(*indexed); }
         else if (name == "limits") { limits(*reference); limits(*indexed); }
         else return 2;

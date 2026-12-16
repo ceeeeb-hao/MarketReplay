@@ -4,7 +4,7 @@ A C++20 tool for testing changes to matching engines. Replay one order log
 against two independent implementations and inspect the first observable
 difference in their receipts, trades or order books.
 
-[中文快速开始](docs/quickstart-zh.md) · [Comparison guide](docs/compare.md) · [Input format](docs/jsonl.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+[中文快速开始](docs/quickstart-zh.md) · [Comparison guide](docs/compare.md) · [Benchmarks](bench/README.md) · [Input format](docs/jsonl.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
 
 ```mermaid
 flowchart LR
@@ -73,7 +73,7 @@ package. Multiple GCC versions can coexist.
 
 ## Find a divergence
 
-Version 0.4.1 compares a linear reference book with a price-indexed book.
+Version 0.5.0 compares a linear reference book with a price-indexed book.
 Both start empty. Run these commands separately from the repository root.
 
 ```sh
@@ -107,6 +107,22 @@ was checked. Only the test build (`BUILD_TESTING=ON`, the default) produces
 
 See [comparison modes and exit codes](docs/compare.md) for CI usage,
 adapter capabilities and two more failure examples.
+
+## Measure an engine change
+
+Does storing a price-level iterator alongside every live order make cancellation
+faster? The [v0.5.0 experiment](bench/README.md) tests that trade-off across
+four workloads and includes raw samples. The cache is off by default.
+
+```sh
+./build/release/marketreplay generate --scenario sweep --rounds 1000 --seed 42 --output benchmark.jsonl
+./build/release/marketreplay compare --input benchmark.jsonl
+./build/release/marketreplay_bench benchmark.jsonl
+```
+
+The benchmark measures one indexed engine, including command history and
+receipt construction. Parsing, encoding and per-command latency sampling
+run separately. Run the comparison first to check semantics.
 
 ## Replay a file
 

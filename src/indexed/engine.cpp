@@ -41,6 +41,15 @@ struct Priority {
 };
 using Ladder = std::map<Price, Level, Priority>;
 
+#ifdef MARKETREPLAY_CACHE_LEVEL
+struct Location {
+    Ladder::iterator level;
+    Queue::iterator order;
+};
+#else
+using Location = Queue::iterator;
+#endif
+
 struct Execution {
     Command command;
     Result result;
@@ -49,8 +58,9 @@ struct Execution {
 class Indexed final : public Engine {
     Ladder bids_{Priority{Side::buy}};
     Ladder asks_{Priority{Side::sell}};
-    // List iterators survive unrelated fills, cancellations and hash rehashes.
-    std::unordered_map<OrderId, Queue::iterator> live_;
+    // Cached iterators survive unrelated erases and hash rehashes. Retire an
+    // ID before removing its node, and erase a level only once it is empty.
+    std::unordered_map<OrderId, Location> live_;
     std::unordered_map<OrderId, Outcome> closed_;
     std::unordered_map<CommandId, Execution> history_;
     Sequence last_ = 0;
@@ -66,7 +76,7 @@ class Indexed final : public Engine {
         // Leave a stale key, never a dangling iterator. Closed IDs are
         // checked before looking up an active order on any later command.
         if (fault_ == "index") {
-            live_.at(id) = Queue::iterator{};
+            live_.at(id) = Location{};
             return;
         }
 #endif
@@ -83,9 +93,15 @@ class Indexed final : public Engine {
             result.outcome = Outcome::unknown_order;
             return;
         }
+        // Copy the location before retire() invalidates the hash entry.
+#ifdef MARKETREPLAY_CACHE_LEVEL
+        auto [level, node] = found->second;
+        auto& side = ladder(node->side);
+#else
         auto node = found->second;
         auto& side = ladder(node->side);
         auto level = side.find(node->price);
+#endif
         result.cancelled = node->quantity;
         retire(request.id, Outcome::already_cancelled);
         level->second.fifo.erase(node);
@@ -132,10 +148,20 @@ class Indexed final : public Engine {
 
         result.remaining = order.quantity;
         if (order.quantity) {
+#ifdef MARKETREPLAY_CACHE_LEVEL
+            // Spend one extra iterator per live ID to skip the cancellation
+            // lookup. Workloads with few levels may never recover this cost.
+            auto level = ladder(order.side).try_emplace(order.price).first;
+            auto& fifo = level->second.fifo;
+            fifo.push_back(order);
+            level->second.add(order.quantity);
+            live_.emplace(order.id, Location{level, std::prev(fifo.end())});
+#else
             auto& level = ladder(order.side)[order.price];
             level.fifo.push_back(order);
             level.add(order.quantity);
             live_.emplace(order.id, std::prev(level.fifo.end()));
+#endif
         } else {
             closed_.emplace(order.id, Outcome::already_filled);
         }

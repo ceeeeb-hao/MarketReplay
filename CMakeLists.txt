@@ -1,11 +1,16 @@
 cmake_minimum_required(VERSION 3.20)
-project(MarketReplay VERSION 0.4.1 LANGUAGES CXX)
+project(MarketReplay VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(market_replay src/reference/order_book.cpp src/session/session.cpp
     src/reference/adapter.cpp src/indexed/engine.cpp)
 target_compile_features(market_replay PUBLIC cxx_std_20)
 target_include_directories(market_replay PUBLIC include)
+
+option(MARKETREPLAY_CACHE_LEVEL "Experiment: cache the price level in each live ID entry" OFF)
+if(MARKETREPLAY_CACHE_LEVEL)
+    target_compile_definitions(market_replay PRIVATE MARKETREPLAY_CACHE_LEVEL)
+endif()
 
 add_executable(fifo_demo examples/fifo.cpp)
 target_link_libraries(fifo_demo PRIVATE market_replay)
@@ -20,8 +25,17 @@ if(MARKETREPLAY_BUILD_CLI)
     target_link_libraries(replay_cli PUBLIC market_replay)
     add_executable(marketreplay src/cli/main.cpp)
     target_link_libraries(marketreplay PRIVATE replay_cli)
+    add_executable(marketreplay_bench bench/main.cpp)
+    target_include_directories(marketreplay_bench PRIVATE src/cli)
+    target_link_libraries(marketreplay_bench PRIVATE replay_cli)
+    # Count scalar operator new calls only in the single-threaded benchmark.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8
+       AND NOT BUILD_SHARED_LIBS AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_definitions(marketreplay_bench PRIVATE COUNT_SCALAR_NEW)
+        target_link_options(marketreplay_bench PRIVATE "LINKER:--wrap=_Znwm")
+    endif()
     if(nlohmann_json_FOUND)
-        target_link_libraries(replay_cli PRIVATE nlohmann_json::nlohmann_json)
+        target_link_libraries(replay_cli PUBLIC nlohmann_json::nlohmann_json)
     else()
         set(json_dir "${CMAKE_CURRENT_BINARY_DIR}/deps")
         file(DOWNLOAD
@@ -29,16 +43,22 @@ if(MARKETREPLAY_BUILD_CLI)
             "${json_dir}/nlohmann/json.hpp"
             EXPECTED_HASH SHA256=9bea4c8066ef4a1c206b2be5a36302f8926f7fdc6087af5d20b417d0cf103ea6
             TLS_VERIFY ON TIMEOUT 60)
-        target_include_directories(replay_cli SYSTEM PRIVATE "${json_dir}")
+        target_include_directories(replay_cli SYSTEM PUBLIC "${json_dir}")
     endif()
 endif()
 
 include(CTest)
 if(BUILD_TESTING)
     if(MARKETREPLAY_BUILD_CLI)
+        add_test(NAME bench.fifo COMMAND marketreplay_bench
+            ${CMAKE_CURRENT_SOURCE_DIR}/examples/fifo.jsonl)
+        set_tests_properties(bench.fifo PROPERTIES PASS_REGULAR_EXPRESSION "\"trades\":2")
         # Only the teaching executable compiles the fault injection sites.
         add_executable(marketreplay_demo src/cli/main.cpp src/indexed/engine.cpp)
         target_compile_definitions(marketreplay_demo PRIVATE MARKETREPLAY_TEST_FAULTS)
+        if(MARKETREPLAY_CACHE_LEVEL)
+            target_compile_definitions(marketreplay_demo PRIVATE MARKETREPLAY_CACHE_LEVEL)
+        endif()
         target_link_libraries(marketreplay_demo PRIVATE replay_cli)
         foreach(case IN ITEMS match fifo price index errors)
             add_test(NAME compare.${case} COMMAND ${CMAKE_COMMAND}
@@ -55,7 +75,7 @@ if(BUILD_TESTING)
 
     add_executable(engine_tests tests/engine_tests.cpp)
     target_link_libraries(engine_tests PRIVATE market_replay)
-    foreach(case IN ITEMS lifecycle limits mixed)
+    foreach(case IN ITEMS lifecycle limits locations mixed)
         add_test(NAME engine.${case} COMMAND engine_tests ${case})
     endforeach()
 

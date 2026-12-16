@@ -10,16 +10,22 @@ permissions:
 
 jobs:
   test:
-    name: Linux / ${{ matrix.profile }}
+    name: Linux / ${{ matrix.profile }} / level cache ${{ matrix.cache }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         profile: [gcc-debug, gcc-release, clang-release, clang-sanitize]
+        cache: ['OFF']
+        include:
+          - profile: clang-sanitize
+            cache: 'ON'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Build and test
+        env:
+          CACHE_LEVEL: ${{ matrix.cache }}
         run: bash scripts/test-linux.sh "${{ matrix.profile }}"

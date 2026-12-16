@@ -25,6 +25,7 @@ build="${BUILD_ROOT:-$root/build}/$profile"
 "$compiler" --version
 cmake -S "$root" -B "$build" -DCMAKE_BUILD_TYPE="$mode" \
     -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_CXX_FLAGS="$flags" \
-    -DBUILD_TESTING=ON -DMARKETREPLAY_BUILD_CLI=ON
+    -DBUILD_TESTING=ON -DMARKETREPLAY_BUILD_CLI=ON \
+    -DMARKETREPLAY_CACHE_LEVEL="${CACHE_LEVEL:-OFF}"
 cmake --build "$build" --parallel "${JOBS:-2}"
 ctest --test-dir "$build" --output-on-failure --no-tests=error

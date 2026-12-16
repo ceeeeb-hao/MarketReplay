@@ -13,3 +13,4 @@
 *.a
 *.pdb
 *.dmp
+__pycache__/
