@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 — 2026-12-16
+
+- Added reproducible Linux GCC and Clang builds, including ASan and UBSan, to CI and a local test script.
+- Added the MIT license, contribution guidelines, formatting settings, issue forms and an architecture diagram.
+- Matching rules, command logs, comparison modes and exit codes are unchanged. No migration is required.
+
 ## 0.4.0 — 2026-12-16
 
 - Added an independent indexed engine with price ladders, FIFO lists, live order lookup and cached level totals.

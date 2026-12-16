@@ -4,7 +4,17 @@ A C++20 tool for testing changes to matching engines. Replay one order log
 against two independent implementations and inspect the first observable
 difference in their receipts, trades or order books.
 
-[中文快速开始](docs/quickstart-zh.md) · [Comparison guide](docs/compare.md) · [Input format](docs/jsonl.md)
+[中文快速开始](docs/quickstart-zh.md) · [Comparison guide](docs/compare.md) · [Input format](docs/jsonl.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+
+```mermaid
+flowchart LR
+    Log[JSONL commands] --> Reader[Validate sequence and logical time]
+    Reader --> A[Reference engine · linear scan]
+    Reader --> B[Indexed engine · price levels and FIFO]
+    A --> View[Compare after each command]
+    B --> View
+    View --> Report[JSON report · match or first difference]
+```
 
 ## Why the order queue matters
 
@@ -41,9 +51,29 @@ Use a fresh build directory and configure with
 `cmake -S . -B build/win -G "MinGW Makefiles" -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release`.
 Build and test with the same directory, then run `./build/win/fifo_demo.exe`.
 
+## Linux test profiles
+
+On Ubuntu 24.04, install the build dependencies for all four profiles.
+
+```sh
+sudo apt-get install build-essential cmake clang-18 libclang-rt-18-dev libstdc++-14-dev nlohmann-json3-dev
+bash scripts/test-linux.sh gcc-debug
+bash scripts/test-linux.sh gcc-release
+bash scripts/test-linux.sh clang-release
+bash scripts/test-linux.sh clang-sanitize
+```
+
+Each profile builds and runs CTest in `build/<profile>`. For the commands
+below, substitute `build/gcc-release` for `build/release` if using the script.
+Set `BUILD_ROOT` to move builds off shared storage, `JOBS` for parallelism
+and `CLANGXX` to select another Clang binary. The sanitizer profile enables
+ASan and UBSan. If Clang cannot link `-lstdc++`, check the selected GCC
+installation with `clang++-18 -v` and install its matching libstdc++ development
+package. Multiple GCC versions can coexist.
+
 ## Find a divergence
 
-Version 0.4.0 compares a linear reference book with a price-indexed book.
+Version 0.4.1 compares a linear reference book with a price-indexed book.
 Both start empty. Run these commands separately from the repository root.
 
 ```sh
@@ -169,3 +199,9 @@ sweeps, invalid inputs and per-order conservation across 1,000 seeded submission
 [Session tests](tests/session_tests.cpp) cover queue position, retries, conflicts,
 numeric bounds, deterministic execution and 1,500 mixed commands.
 These are synthetic scenarios under simplified rules for offline testing.
+
+## License
+
+MarketReplay is distributed under the [MIT License](LICENSE). The CLI uses
+[nlohmann/json](https://github.com/nlohmann/json/blob/v3.11.3/LICENSE.MIT)
+under its own MIT license. Include its notice when redistributing CLI binaries.

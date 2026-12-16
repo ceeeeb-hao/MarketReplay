@@ -16,6 +16,11 @@ Windows 使用 LLVM-MinGW 时，将 clang++、mingw32-make、CMake 加入 PATH�
 
 ## 先比较两套正常实现
 
+Linux 也可以使用[与 CI 相同的构建脚本](../README.md#linux-test-profiles)。例如执行
+`bash scripts/test-linux.sh gcc-release` 后，将下方命令中的 `build/release`
+换成 `build/gcc-release`。Clang 如果报找不到 `-lstdc++`，先用
+`clang++-18 -v` 确认它选中的 GCC 版本，再安装对应版本的 libstdc++ 开发包。
+
 ```sh
 ./build/release/marketreplay compare --reference reference --candidate indexed --input examples/fifo.jsonl
 ```

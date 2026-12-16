@@ -10,18 +10,16 @@ permissions:
 
 jobs:
   test:
+    name: Linux / ${{ matrix.profile }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
-        build_type: [Debug, Release]
+        profile: [gcc-debug, gcc-release, clang-release, clang-sanitize]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DBUILD_TESTING=ON
-      - name: Build
-        run: cmake --build build --parallel 2
-      - name: Test
-        run: ctest --test-dir build --output-on-failure --no-tests=error
+      - name: Build and test
+        run: bash scripts/test-linux.sh "${{ matrix.profile }}"

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(MarketReplay VERSION 0.4.0 LANGUAGES CXX)
+project(MarketReplay VERSION 0.4.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(market_replay src/reference/order_book.cpp src/session/session.cpp
