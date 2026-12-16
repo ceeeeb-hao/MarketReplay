@@ -3,11 +3,13 @@
 #include "marketreplay/engine.hpp"
 
 #include <charconv>
+#include <chrono>
 #include <cstdint>
 #include <iosfwd>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace marketreplay::cli {
 
@@ -29,12 +31,36 @@ void generate(std::ostream& out, std::string_view scenario, std::uint64_t seed,
 
 // Return 0 for matching observations or 1 for a divergence. The CLI maps
 // input and runtime exceptions to separate exit codes.
+using Deadline = std::chrono::steady_clock::time_point;
+struct TimedOut : std::runtime_error { TimedOut() : std::runtime_error("trial timed out") {} };
 int compare(std::istream& input, std::ostream& output, Engine& reference,
-            Engine& candidate, std::string_view candidate_name, std::string_view mode);
+            Engine& candidate, std::string_view candidate_name, std::string_view mode,
+            Deadline deadline = Deadline::max());
+
+using FaultHook = void (*)(const std::string&);
+struct Search {
+    std::string candidate, mode, stage, fault, directory;
+    Sequence at = 0;
+    unsigned max_runs = 200, budget_ms = 30000, timeout_ms = 5000;
+    FaultHook hook = nullptr;
+};
+int shrink(std::istream& input, std::ostream& output, Engine& candidate, const Search& search);
 
 #ifdef __linux__
+inline constexpr std::string_view stages[] = {
+    "before-write", "mid-frame", "after-sync", "after-apply",
+    "after-ack", "snapshot-write", "before-rename", "after-rename"
+};
+struct RecoveryMismatch : std::runtime_error {
+    std::string expected, actual;
+    RecoveryMismatch(std::string check, std::string wanted = "invariant holds",
+                     std::string observed = "invariant violated")
+        : std::runtime_error(check), expected(std::move(wanted)), actual(std::move(observed)) {}
+};
 void verify_recovery(std::istream& input, std::ostream& output, std::string directory,
-                     Sequence crash_at, std::string_view stage);
+                     Sequence crash_at, std::string_view stage, FaultHook hook = nullptr);
+int matrix(std::istream& input, std::ostream& output, std::string positions,
+           std::string phases, unsigned repeat, std::uint64_t seed, const Search& settings);
 void inspect_recovery(std::ostream& output, const std::string& directory);
 #endif
 

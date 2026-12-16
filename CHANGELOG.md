@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 — 2026-12-16
+
+- Added Linux crash matrices with isolated runs, repeat counts, seeded ordering, deadlines and failure frequencies.
+- Added bounded shrinking of comparison failures and Linux recovery mismatches. Exported cases include original sequence numbers, replay instructions and the verified result.
+- Added a 1,004-command FIFO example and test-only recovery faults. Existing log and matching formats are unchanged.
+- Minimality is local to valid single-command deletions. Budget-limited or timed-out searches report only the best witness found.
+
 ## 0.6.0 — 2026-12-16
 
 - Added Linux `verify-recovery` and read-only `inspect-recovery` commands, with eight controlled writer exit points.

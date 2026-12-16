@@ -62,7 +62,8 @@ Json difference(const Json& a, const Json& b, const std::string& path = "") {
 }  // namespace
 
 int compare(std::istream& input, std::ostream& output, Engine& reference,
-            Engine& candidate, std::string_view candidate_name, std::string_view mode) {
+            Engine& candidate, std::string_view candidate_name, std::string_view mode,
+            Deadline deadline) {
     auto checked = scope(mode, reference.visibility());
     scope(mode, candidate.visibility());
     LogReader reader(input);
@@ -74,6 +75,8 @@ int compare(std::istream& input, std::ostream& output, Engine& reference,
         reference.reset();
         candidate.reset();
         while (const auto event = reader.next()) {
+            if (deadline != Deadline::max() && std::chrono::steady_clock::now() >= deadline)
+                throw TimedOut{};
             // Parse once and give the same immutable input to both engines.
             // Stop at the first unequal observation, without reading ahead.
             auto left = reference.apply(event->seq, event->id, event->command);
@@ -99,6 +102,8 @@ int compare(std::istream& input, std::ostream& output, Engine& reference,
         report["commands"] = to_string(matched);
         output << report.dump(2) << '\n';
         return 0;
+    } catch (const TimedOut&) {
+        throw;
     } catch (const InputError&) {
         throw;
     } catch (const std::exception& e) {

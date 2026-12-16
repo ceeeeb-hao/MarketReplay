@@ -3,9 +3,10 @@
 A C++20 tool for testing changes to matching engines. Replay one order log
 against two independent implementations and inspect the first observable
 difference in their receipts, trades or order books. On Linux, kill a writer
-mid-command and verify that acknowledged orders survive recovery.
+mid-command and verify that acknowledged orders survive recovery. Shrink
+a failing log into a small case that another developer can replay.
 
-[中文快速开始](docs/quickstart-zh.md) · [Recovery](docs/recovery.md) · [Comparison](docs/compare.md) · [Benchmarks](bench/README.md) · [Input format](docs/jsonl.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
+[中文快速开始](docs/quickstart-zh.md) · [Shrink a failure](docs/shrink.md) · [Recovery](docs/recovery.md) · [Comparison](docs/compare.md) · [Benchmarks](bench/README.md) · [Input format](docs/jsonl.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
 
 ```mermaid
 flowchart LR
@@ -15,6 +16,8 @@ flowchart LR
     A --> View[Compare after each command]
     B --> View
     View --> Report[JSON report · match or first difference]
+    Report -->|Mismatch| Reduce[Reduce and replay]
+    Reduce --> Bundle[Standalone failure case]
 ```
 
 ## Why the order queue matters
@@ -72,6 +75,31 @@ and `CLANGXX` to select another Clang binary. The sanitizer profile enables
 ASan and UBSan. If Clang cannot link `-lstdc++`, check the selected GCC
 installation with `clang++-18 -v` and install its matching libstdc++ development
 package. Multiple GCC versions can coexist.
+
+## Shrink 1,004 commands to three
+
+Version 0.7.0 can extract a failing sequence from a noisy log. From the
+repository root, run the test build with a deliberate FIFO bug.
+
+```sh
+python3 examples/noisy_fifo.py > build/noisy.jsonl
+./build/release/marketreplay_demo shrink --input build/noisy.jsonl --candidate faulty-fifo --mode full --dir build/queue-case
+./build/release/marketreplay_demo compare --candidate faulty-fifo --input build/queue-case/input.jsonl
+```
+
+The reduced case keeps original commands **201, 402 and 603**. The final
+command above deliberately exits 1 with the same queue error. Trades-only
+comparison also needs command 804. The bundle includes a log, a sequence
+map, the confirmed report and replay instructions.
+
+On Linux, test multiple recovery boundaries in isolated processes.
+
+```sh
+./build/release/marketreplay matrix --input examples/fifo.jsonl --at 1,3 --stages mid-frame,after-sync --repeat 3
+```
+
+See the [reduction and matrix guide](docs/shrink.md) for limits, failure
+identity, timeouts and a recovery example.
 
 ## Kill a writer and verify recovery (Linux)
 

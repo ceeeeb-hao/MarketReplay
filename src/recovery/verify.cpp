@@ -14,13 +14,8 @@
 namespace marketreplay::cli {
 namespace {
 using namespace recovery;
-constexpr std::string_view stages[] = {
-    "before-write", "mid-frame", "after-sync", "after-apply",
-    "after-ack", "snapshot-write", "before-rename", "after-rename"
-};
-
 void require(bool ok, std::string_view message) {
-    if (!ok) throw std::runtime_error(std::string(message));
+    if (!ok) throw RecoveryMismatch(std::string(message));
 }
 
 struct Sandbox {
@@ -56,7 +51,7 @@ Sequence interrupt_writer(const Path& dir, const Json& header, const std::vector
                           Sequence at, std::string_view stage) {
     int channel[2];
     const auto parent = ::getpid();
-    require(::pipe(channel) == 0, "pipe failed");
+    if (::pipe(channel) != 0) throw std::runtime_error("pipe failed");
     auto pid = ::fork();
     if (pid < 0) {
         ::close(channel[0]);
@@ -130,7 +125,7 @@ void inspect_recovery(std::ostream& output, const std::string& directory) {
 }
 
 void verify_recovery(std::istream& input, std::ostream& output, std::string directory,
-                     Sequence at, std::string_view stage) {
+                     Sequence at, std::string_view stage, FaultHook hook) {
     if (std::find(std::begin(stages), std::end(stages), stage) == std::end(stages))
         throw std::invalid_argument("expected --stage before-write|mid-frame|after-sync|"
             "after-apply|after-ack|snapshot-write|before-rename|after-rename");
@@ -156,14 +151,18 @@ void verify_recovery(std::istream& input, std::ostream& output, std::string dire
 
     Sandbox dir(directory);
     auto ack = interrupt_writer(dir.path, reader.header(), rows, at, stage);
+    if (hook) hook(dir.path.string());
     require(ack == (acked ? at : at - 1), "unexpected acknowledgement watermark");
 
     // This is the recovery barrier. No input or oracle values are passed
     // into recover(). A missing ACKed command is fatal before any retry.
     auto recovered = recovery::recover(dir.path);
-    require(recovered.header == reader.header() && recovered.watermark == durable &&
-            recovered.watermark >= ack && recovered.engine->checkpoint() == prefix,
-            "recovered prefix differs from control");
+    if (recovered.watermark != durable)
+        throw RecoveryMismatch("recovered watermark mismatch", std::to_string(durable),
+                               std::to_string(recovered.watermark));
+    require(recovered.header == reader.header(), "recovered header mismatch");
+    require(recovered.watermark >= ack, "lost acknowledged command");
+    require(recovered.engine->checkpoint() == prefix, "recovered checkpoint mismatch");
     require((recovered.tail_bytes != 0) == (stage == "mid-frame"), "unexpected WAL tail");
     require(recovered.cutoff == (stage == "after-rename" ? at : at / 2),
             "unexpected snapshot selected");

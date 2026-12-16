@@ -54,6 +54,28 @@ Linux 也可以使用[与 CI 相同的构建脚本](../README.md#linux-test-prof
 
 输出路径须尚不存在。比较器退出码 0 表示所选范围内一致，1 表示观测到分歧，2 表示参数或输入格式错误，3 表示读写或执行失败。业务拒单会参与比较。两端结果一致仍需手算案例验证共同规则。更多示例见[比较指南](compare.md)与[日志格式](jsonl.md)。
 
+## 把 1,004 条命令缩减成可复现的小案例
+
+v0.7.0 的 `shrink` 能保留触发同一故障的关键命令。下面使用测试程序注入同价队列错误。请为每次运行选择新的导出目录。
+
+```sh
+python3 examples/noisy_fifo.py > build/noisy.jsonl
+./build/release/marketreplay_demo shrink --input build/noisy.jsonl --candidate faulty-fifo --mode full --dir build/queue-case
+./build/release/marketreplay_demo compare --candidate faulty-fifo --input build/queue-case/input.jsonl
+```
+
+完整队列模式只需原序号 201、402、603。将第二条命令改为 `--mode trades --dir build/trade-case` 后，还会保留 804。最后的比较命令预期返回 1，说明故障仍能重现。导出目录包含缩减日志、原序号映射、验证结果和重跑说明。
+
+`one_minimal` 表示在依赖合法的前提下，再删任何单条都无法保留同一故障。搜索预算不足或试跑超时时只标记 `best_found`。分享前检查保留下来的订单信息。
+
+Linux 上可以组合多个序号和故障点。下面的命令运行 2 个序号 × 2 个阶段 × 3 次，共 12 次，逐组记录失败频率和退出状态。
+
+```sh
+./build/release/marketreplay matrix --input examples/fifo.jsonl --at 1,3 --stages mid-frame,after-sync --repeat 3 --seed 42
+```
+
+省略序号和阶段会遍历所有组合。建议从短日志开始。详见[故障矩阵与缩减指南](shrink.md)。
+
 ## 验证写入进程崩溃后的恢复（Linux）
 
 从 v0.6.0 开始，Linux 默认测试还需要 Python 3.8 以上版本。使用本机文件系统，在仓库根目录执行以下命令。

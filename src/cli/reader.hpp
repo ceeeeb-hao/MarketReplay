@@ -38,4 +38,9 @@ private:
 Json result(const Json& row, const Receipt& receipt);
 Json queue(const std::vector<Order>& orders);
 Json trade_rows(std::span<const Trade> trades);
+
+#ifdef __linux__
+Json recovery_trial(const std::string& log, Sequence at, std::string_view stage,
+                    unsigned timeout_ms, void (*hook)(const std::string&));
+#endif
 }  // namespace marketreplay::cli

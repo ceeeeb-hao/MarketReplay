@@ -4,6 +4,8 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <algorithm>
+#include <thread>
 
 #ifdef _WIN32
 #include <fcntl.h>
@@ -21,13 +23,29 @@ using namespace marketreplay::cli;
 
 constexpr auto usage =
 #ifdef __linux__
+    "marketreplay matrix --input FILE [--at all|N,...] [--stages all|NAME,...] "
+    "[--seed N] [--repeat N] [--timeout-ms N]\n"
     "marketreplay verify-recovery --input FILE --crash-at N --stage NAME [--dir NEW_DIR]\n"
     "marketreplay inspect-recovery --dir DIR\n"
+#endif
+    "marketreplay shrink --input FILE --dir NEW_DIR [--candidate NAME] [--mode MODE] "
+    "[--max-runs N] [--budget-ms N] [--timeout-ms N]\n"
+#ifdef __linux__
+    "marketreplay shrink --input FILE --dir NEW_DIR --crash-at N --stage NAME\n"
 #endif
     "marketreplay compare --input FILE [--reference reference] [--candidate indexed] "
     "[--mode full|trades|aggregate] [--output FILE]\n"
     "marketreplay replay --input FILE [--engine reference] [--speed max|N] [--output FILE]\n"
     "marketreplay generate --scenario fifo|sweep|cancel|retry [--seed N] [--rounds N] [--output FILE]\n";
+
+std::unique_ptr<marketreplay::Engine> make_candidate(const std::string& name) {
+    if (name == "indexed") return marketreplay::make_indexed();
+#ifdef MARKETREPLAY_TEST_FAULTS
+    if (name == "faulty-fifo" || name == "faulty-price" || name == "faulty-index")
+        return marketreplay::make_faulty(std::string_view(name).substr(7));
+#endif
+    throw std::invalid_argument("unknown candidate engine: " + name);
+}
 
 int run(int argc, char** argv) {
     const std::string_view action = argv[1];
@@ -58,15 +76,69 @@ int run(int argc, char** argv) {
     };
 
     int status = 0;
+    Search search;
+    if (action == "shrink" || action == "matrix") {
+        search.timeout_ms = decimal<unsigned>(take("--timeout-ms", "5000"), "timeout-ms");
+        if (!search.timeout_ms) throw std::invalid_argument("timeout-ms must be positive");
+    }
+#if defined(__linux__) && defined(MARKETREPLAY_TEST_FAULTS)
+    if (action == "matrix" || action == "verify-recovery" ||
+        (action == "shrink" && options.contains("--stage"))) {
+        search.fault = take("--fault", "");
+        if (search.fault == "truncate") {
+            // Only touch the isolated writer's newly created WAL, after it exits.
+            search.hook = [](const std::string& dir) {
+                auto wal = std::filesystem::path(dir) / "journal.wal";
+                std::filesystem::resize_file(wal, std::filesystem::file_size(wal) - 1);
+            };
+        } else if (search.fault == "stall" && action == "matrix") {
+            search.hook = [](const std::string&) {
+                std::this_thread::sleep_for(std::chrono::seconds(30));
+            };
+        } else if (!search.fault.empty()) throw std::invalid_argument("unknown test fault");
+    }
+#endif
+    if (action == "shrink") {
+        search.directory = take("--dir", "");
+        if (search.directory.empty()) throw std::invalid_argument("missing --dir");
+        search.max_runs = decimal<unsigned>(take("--max-runs", "200"), "max-runs");
+        search.budget_ms = decimal<unsigned>(take("--budget-ms", "30000"), "budget-ms");
+        search.candidate = "indexed";
 #ifdef __linux__
-    if (action == "verify-recovery") {
+        if (options.contains("--stage") || options.contains("--crash-at")) {
+            search.stage = take("--stage", "");
+            if (std::find(std::begin(stages), std::end(stages), search.stage) == std::end(stages))
+                throw std::invalid_argument("unknown recovery stage");
+            search.at = decimal<marketreplay::Sequence>(take("--crash-at", ""), "crash-at");
+            if (!search.at) throw std::invalid_argument("crash-at must be positive");
+        } else
+#endif
+        {
+            search.candidate = take("--candidate", "indexed");
+            search.mode = take("--mode", "full");
+        }
+        auto candidate = make_candidate(search.candidate);
+        std::ifstream input(take("--input", ""), std::ios::binary);
+        if (!input) throw std::invalid_argument("cannot open input");
+        status = shrink(input, output(), *candidate, search);
+    } else
+#ifdef __linux__
+    if (action == "matrix") {
+        auto points = take("--at", "all");
+        auto phases = take("--stages", "all");
+        auto repeat = decimal<unsigned>(take("--repeat", "1"), "repeat");
+        auto seed = decimal<std::uint64_t>(take("--seed", "42"), "seed");
+        std::ifstream input(take("--input", ""), std::ios::binary);
+        if (!input) throw std::invalid_argument("cannot open input");
+        status = matrix(input, output(), points, phases, repeat, seed, search);
+    } else if (action == "verify-recovery") {
         auto source = take("--input", "");
         auto dir = take("--dir", "");
         auto stage = take("--stage", "");
         auto seq = decimal<marketreplay::Sequence>(take("--crash-at", ""), "crash-at");
         std::ifstream input(source, std::ios::binary);
         if (!input) throw std::invalid_argument("cannot open input: " + source);
-        verify_recovery(input, output(), dir, seq, stage);
+        verify_recovery(input, output(), dir, seq, stage, search.hook);
     } else if (action == "inspect-recovery") {
         auto dir = take("--dir", "");
         if (dir.empty()) throw std::invalid_argument("missing --dir");
@@ -81,13 +153,7 @@ int run(int argc, char** argv) {
         if (mode != "full" && mode != "trades" && mode != "aggregate")
             throw std::invalid_argument("expected --mode full|trades|aggregate");
         auto reference = marketreplay::make_reference();
-        std::unique_ptr<marketreplay::Engine> candidate;
-        if (name == "indexed") candidate = marketreplay::make_indexed();
-#ifdef MARKETREPLAY_TEST_FAULTS
-        else if (name == "faulty-fifo" || name == "faulty-price" || name == "faulty-index")
-            candidate = marketreplay::make_faulty(std::string_view(name).substr(7));
-#endif
-        else throw std::invalid_argument("unknown candidate engine: " + name);
+        auto candidate = make_candidate(name);
         auto source = take("--input", "");
         if (source.empty()) throw std::invalid_argument("missing --input");
         std::ifstream input(source, std::ios::binary);
@@ -131,13 +197,20 @@ int main(int argc, char** argv) {
     // Keep redirected stdout byte-identical to --output for fingerprinting.
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
-    const bool comparing = std::string_view(argv[1]) == "compare";
+    const std::string_view action = argv[1];
+    const bool comparing = action == "compare" || action == "matrix" || action == "shrink";
     try {
         std::cout.exceptions(std::ios::failbit | std::ios::badbit);
         return run(argc, argv);
     } catch (const std::invalid_argument& e) {
         std::cerr << "marketreplay: " << e.what() << '\n';
         return comparing ? 2 : 1;
+#ifdef __linux__
+    } catch (const RecoveryMismatch& e) {
+        std::cerr << "marketreplay: " << e.what() << ", expected " << e.expected
+                  << ", observed " << e.actual << '\n';
+        return 1;
+#endif
     } catch (const std::exception& e) {
         std::cerr << "marketreplay: " << e.what() << '\n';
         return comparing ? 3 : 1;

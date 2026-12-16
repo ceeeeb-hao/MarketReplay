@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(MarketReplay VERSION 0.6.0 LANGUAGES CXX)
+project(MarketReplay VERSION 0.7.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(market_replay src/reference/order_book.cpp src/session/session.cpp
@@ -21,10 +21,13 @@ target_link_libraries(session_demo PRIVATE market_replay)
 option(MARKETREPLAY_BUILD_CLI "Build the JSONL command line tool" ON)
 if(MARKETREPLAY_BUILD_CLI)
     find_package(nlohmann_json 3.11 QUIET)
-    add_library(replay_cli STATIC src/cli/log.cpp src/cli/compare.cpp)
+    add_library(replay_cli STATIC src/cli/log.cpp src/cli/compare.cpp src/cli/shrink.cpp)
+    target_compile_definitions(replay_cli PRIVATE MARKETREPLAY_VERSION="${PROJECT_VERSION}"
+        MR_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
+        MR_LEVEL_CACHE=$<BOOL:${MARKETREPLAY_CACHE_LEVEL}>)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(replay_cli PRIVATE src/recovery/codec.cpp src/recovery/journal.cpp
-            src/recovery/verify.cpp)
+            src/recovery/verify.cpp src/recovery/matrix.cpp)
         target_include_directories(replay_cli PRIVATE src/cli)
     endif()
     target_link_libraries(replay_cli PUBLIC market_replay)
@@ -57,6 +60,11 @@ if(BUILD_TESTING)
     if(MARKETREPLAY_BUILD_CLI)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+            foreach(case IN ITEMS noisy budgets matrix recovery identity)
+                add_test(NAME search.${case} COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/search.py $<TARGET_FILE:marketreplay>
+                    $<TARGET_FILE:marketreplay_demo> ${case})
+            endforeach()
             foreach(stage IN ITEMS before-write mid-frame after-sync after-apply after-ack
                     snapshot-write before-rename after-rename corruption identities)
                 add_test(NAME recovery.${stage} COMMAND ${Python3_EXECUTABLE}
