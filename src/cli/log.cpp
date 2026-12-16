@@ -1,0 +1,236 @@
+#include "log.hpp"
+#include "marketreplay/session.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <iomanip>
+#include <iostream>
+#include <random>
+#include <set>
+#include <thread>
+#include <utility>
+
+namespace marketreplay::cli {
+namespace {
+using Json = nlohmann::json;
+using std::to_string;
+
+Json parse(const std::string& line) {
+    if (line.find('\0') != std::string::npos)
+        throw std::invalid_argument("unexpected NUL byte");
+    std::set<std::string> keys;
+    using Event = Json::parse_event_t;
+    auto check = [&](int depth, Event event, Json& item) {
+        if (event == Event::array_start || (depth && event == Event::object_start))
+            throw std::invalid_argument("expected a flat object");
+        if (event == Event::key && !keys.insert(item.get<std::string>()).second)
+            throw std::invalid_argument("duplicate field " + item.get<std::string>());
+        return true;
+    };
+    auto row = Json::parse(line, check);
+    if (!row.is_object()) throw std::invalid_argument("expected an object");
+    for (auto& [key, value] : row.items())
+        if (!value.is_string() || value.get_ref<const std::string&>().empty())
+            throw std::invalid_argument(key + ": expected a nonempty string");
+    return row;
+}
+
+const std::string& field(const Json& row, const char* key) {
+    if (!row.contains(key)) throw std::invalid_argument(std::string("missing ") + key);
+    return row.at(key).get_ref<const std::string&>();
+}
+
+template<class T>
+T number(const Json& row, const char* key) {
+    return decimal<T>(field(row, key), key);
+}
+
+void require(const Json& row, const char* key, std::string_view expected) {
+    if (field(row, key) != expected)
+        throw std::invalid_argument(std::string("unsupported ") + key + ": " + field(row, key));
+}
+
+void check_header(const Json& row) {
+    require(row, "type", "header");
+    require(row, "format", "1");
+    require(row, "rules", Session::rules_version);
+    require(row, "price_unit", "tick");
+    require(row, "quantity_unit", "lot");
+    field(row, "session");
+    field(row, "instrument");
+    if (row.contains("generator")) {
+        require(row, "generator", "1");
+        field(row, "scenario");
+        number<std::uint64_t>(row, "seed");
+        number<std::uint64_t>(row, "rounds");
+    }
+    if (row.size() != (row.contains("generator") ? 11u : 7u))
+        throw std::invalid_argument("unexpected header field");
+}
+
+Command command(const Json& row) {
+    auto id = number<OrderId>(row, "order_id");
+    if (field(row, "type") == "cancel") {
+        if (row.size() != 5) throw std::invalid_argument("unexpected cancel field");
+        return Cancel{id};
+    }
+    require(row, "type", "new");
+    const auto& side = field(row, "side");
+    if (side != "buy" && side != "sell") throw std::invalid_argument("invalid side");
+    auto price = number<Price>(row, "price");
+    auto quantity = number<Quantity>(row, "quantity");
+    if (row.size() != 8) throw std::invalid_argument("unexpected new order field");
+    return Order{id, side == "buy" ? Side::buy : Side::sell, price, quantity};
+}
+
+const char* name(Outcome value) {
+    switch (value) {
+    case Outcome::accepted: return "accepted";
+    case Outcome::invalid_order: return "invalid_order";
+    case Outcome::duplicate_order: return "duplicate_order";
+    case Outcome::unknown_order: return "unknown_order";
+    case Outcome::already_filled: return "already_filled";
+    case Outcome::already_cancelled: return "already_cancelled";
+    case Outcome::command_conflict: return "command_conflict";
+    }
+    throw std::logic_error("unhandled outcome");
+}
+
+Json result(const Json& row, const Receipt& receipt) {
+    const auto& r = receipt.result;
+    auto trades = Json::array();
+    for (const auto& t : r.trades)
+        trades.push_back({{"maker", to_string(t.maker)}, {"taker", to_string(t.taker)},
+                          {"price", to_string(t.price)}, {"quantity", to_string(t.quantity)}});
+    return {{"type", "receipt"}, {"seq", row.at("seq")}, {"time_us", row.at("time_us")},
+            {"command_id", row.at("command_id")}, {"order_id", row.at("order_id")},
+            {"original_seq", to_string(r.sequence)}, {"outcome", name(r.outcome)},
+            {"replayed", receipt.replayed}, {"remaining", to_string(r.remaining)},
+            {"cancelled", to_string(r.cancelled)}, {"trades", std::move(trades)},
+            {"new_trade_count", to_string(receipt.new_trades().size())},
+            {"newly_cancelled", to_string(receipt.newly_cancelled())}};
+}
+
+Json queue(const OrderBook& book, Side side) {
+    auto orders = Json::array();
+    for (auto o : book.snapshot(side))
+        orders.push_back({{"order_id", to_string(o.id)}, {"price", to_string(o.price)},
+                          {"quantity", to_string(o.quantity)}});
+    return orders;
+}
+
+class VirtualClock {
+    using Clock = std::chrono::steady_clock;
+    std::optional<std::uint64_t> first_;
+    std::uint64_t now_ = 0;
+    Clock::time_point start_;
+public:
+    void advance(std::uint64_t time, std::uint64_t speed) {
+        if (time < now_) throw std::invalid_argument("time_us moved backwards");
+        now_ = time;
+        if (!first_) {
+            first_ = time;
+            start_ = Clock::now();
+        }
+        if (!speed) return;
+        using namespace std::chrono;
+        auto delay = (now_ - *first_) / speed;
+        if (delay > static_cast<std::uint64_t>(duration_cast<microseconds>(hours(24)).count()))
+            throw std::invalid_argument("paced duration exceeds 24 hours, use --speed max");
+        std::this_thread::sleep_until(start_ + microseconds(delay));
+    }
+};
+}  // namespace
+
+void replay(std::istream& input, std::ostream& out, std::uint64_t speed) {
+    Session session;
+    VirtualClock clock;
+    std::string line;
+    std::size_t line_no = 0;
+    while (std::getline(input, line)) {
+        ++line_no;
+        try {
+            auto row = parse(line);
+            if (line_no == 1) {
+                check_header(row);
+                row["type"] = "results";
+                out << row.dump() << '\n';
+                continue;
+            }
+            auto seq = number<Sequence>(row, "seq");
+            auto id = number<CommandId>(row, "command_id");
+            auto time = number<std::uint64_t>(row, "time_us");
+            if (seq != session.watermark() + 1)
+                throw std::invalid_argument("expected seq " + to_string(session.watermark() + 1));
+            auto cmd = command(row);
+            clock.advance(time, speed);
+            out << result(row, session.process(seq, id, cmd)).dump() << '\n';
+        } catch (const std::exception& e) {
+            throw std::runtime_error("line " + to_string(line_no) + ": " + e.what());
+        }
+    }
+    if (input.bad() || !input.eof()) throw std::runtime_error("input read failed");
+    if (!line_no) throw std::invalid_argument("line 1: missing header");
+    out << Json{{"type", "book"}, {"watermark", to_string(session.watermark())},
+                {"bids", queue(session.book(), Side::buy)},
+                {"asks", queue(session.book(), Side::sell)}}.dump() << '\n';
+}
+
+void generate(std::ostream& out, std::string_view scenario, std::uint64_t seed,
+              std::uint64_t rounds) {
+    std::mt19937_64 rng(seed);
+    Sequence seq = 0;
+    std::uint64_t hash = 14695981039346656037ULL;
+    auto write = [&](const Json& row) {
+        auto bytes = row.dump() + '\n';
+        for (unsigned char c : bytes) hash = (hash ^ c) * 1099511628211ULL;
+        out << bytes;
+    };
+    write({{"type", "header"}, {"format", "1"}, {"rules", Session::rules_version},
+           {"session", "synthetic"}, {"instrument", "TEST"}, {"price_unit", "tick"},
+           {"quantity_unit", "lot"}, {"generator", "1"}, {"scenario", scenario},
+           {"seed", to_string(seed)}, {"rounds", to_string(rounds)}});
+
+    for (std::uint64_t round = 0; round < rounds; ++round) {
+        // Every round ends flat. Orders in a round share one logical timestamp.
+        auto send = [&](Json row, OrderId order, CommandId command) {
+            row["order_id"] = to_string(order);
+            row["command_id"] = to_string(command);
+            row["seq"] = to_string(++seq);
+            row["time_us"] = to_string(round * 1000);
+            write(row);
+        };
+        auto submit = [&](const char* side, Price price, Quantity qty, OrderId id) {
+            send({{"type", "new"}, {"side", side}, {"price", to_string(price)},
+                  {"quantity", to_string(qty)}}, id, id);
+        };
+        auto cancel = [&](OrderId id, CommandId cid) { send({{"type", "cancel"}}, id, cid); };
+        const Price p = 100 + rng() % 50;
+        const Quantity q = 2 + rng() % 20;
+        const OrderId base = seq + 1;
+        submit("sell", p, q, base);
+        if (scenario == "cancel") {
+            submit("sell", p, q, base + 1);
+            cancel(base, base + 2);
+            cancel(base + 1, base + 3);
+        } else if (scenario == "retry") {
+            submit("buy", p, 1, base + 1);
+            submit("buy", p, 1, base + 1);
+            cancel(base, base + 3);
+            cancel(base, base + 3);
+        } else if (scenario == "sweep") {
+            submit("sell", p - 1, q, base + 1);
+            submit("sell", p + 1, q, base + 2);
+            submit("buy", p + 1, 3 * q, base + 3);
+        } else {
+            for (int i = 1; i < 8; ++i) submit("sell", p, q, base + i);
+            submit("buy", p, 1, base + 8);
+            submit("buy", p, 8 * q - 1, base + 9);
+        }
+    }
+    std::cerr << "commands=" << seq << " fnv1a64=" << std::hex << std::setw(16)
+              << std::setfill('0') << hash << '\n';
+}
+
+}  // namespace marketreplay::cli

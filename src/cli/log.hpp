@@ -1,0 +1,25 @@
+#pragma once
+
+#include <charconv>
+#include <cstdint>
+#include <iosfwd>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+namespace marketreplay::cli {
+
+template<class T>
+T decimal(std::string_view text, std::string_view field) {
+    T value{};
+    auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (ec != std::errc{} || end != text.data() + text.size() || std::to_string(value) != text)
+        throw std::invalid_argument(std::string(field) + ": invalid or out-of-range decimal");
+    return value;
+}
+
+void replay(std::istream& input, std::ostream& out, std::uint64_t speed);
+void generate(std::ostream& out, std::string_view scenario, std::uint64_t seed,
+              std::uint64_t rounds);
+
+}  // namespace marketreplay::cli

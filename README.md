@@ -1,8 +1,8 @@
 # MarketReplay
 
-A C++20 reference order book for testing matching behavior. Version 0.2.0 tracks
-orders, cancellations and retries in a single-instrument session. File replay,
-differential testing and recovery are planned.
+A C++20 tool for deterministic replay of order submissions, cancellations and
+retries. Version 0.3.0 runs a single-instrument reference engine and writes one
+receipt per command plus the final queues. Differential testing and recovery are planned.
 
 ## Why the order queue matters
 
@@ -13,7 +13,10 @@ the queue change before D arrives.
 
 ## Build and test
 
-Use CMake 3.20+ and a C++20 compiler. No third-party libraries are required.
+Use CMake 3.20+ and a C++20 compiler. The CLI uses an installed nlohmann_json
+3.11+ CMake package or downloads the SHA-256-checked 3.11.3 header at configure
+time. For offline builds, install the package first or pass
+`-DMARKETREPLAY_BUILD_CLI=OFF` to build just the dependency-free core, demos and core tests.
 From the repository root with a single-configuration generator, run
 
 ```sh
@@ -29,7 +32,24 @@ Use a fresh build directory and configure with
 `cmake -S . -B build/win -G "MinGW Makefiles" -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release`.
 Build and test with the same directory, then run `./build/win/fifo_demo.exe`.
 
-The [example](examples/fifo.cpp) prints the remaining sell queue after each order.
+## Replay a file
+
+Run these commands from the repository root after building Release.
+
+```sh
+./build/release/marketreplay replay --engine reference --input examples/fifo.jsonl
+./build/release/marketreplay replay --input examples/session.jsonl --speed 10
+./build/release/marketreplay generate --scenario sweep --seed 42 --rounds 100 --output sweep.jsonl
+./build/release/marketreplay replay --input sweep.jsonl --output results.jsonl
+```
+
+In [fifo.jsonl](examples/fifo.jsonl), A through D have IDs 40, 30, 20 and 10.
+Both buyers should fill against 40, leaving 8 lots on 30. Compare the
+[expected receipts](tests/fifo.expected.jsonl) or try the
+[cancellation log](examples/session.jsonl). See the [JSONL guide](docs/jsonl.md)
+for the schema, generator scenarios and error handling.
+
+The [C++ example](examples/fifo.cpp) prints the remaining sell queue after each order.
 
 ```text
 A  asks: A(10)
