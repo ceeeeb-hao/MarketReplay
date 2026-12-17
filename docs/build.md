@@ -1,5 +1,9 @@
 # Build and test
 
+The optional [Liquibook trade adapter](../adapters/liquibook/README.md)
+has a separate build and test target. The commands below build MarketReplay
+without it.
+
 Use CMake 3.20+ and a C++20 compiler. Linux CLI tests also require Python
 3.8+ and a linker supporting GNU `--wrap`. The CLI uses an installed nlohmann_json
 3.11+ CMake package or downloads the SHA-256-checked 3.11.3 header at configure
