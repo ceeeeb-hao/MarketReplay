@@ -1,5 +1,8 @@
 # Hand-checked matching cases
 
+See the [FIFO report example](fifo.report.md) and its [JSON counterpart](fifo.report.json)
+for how to distinguish a queue change from its first effect on a fill.
+
 These six synthetic sessions exercise [price-time priority](../../docs/session.md)
 with integer ticks and lots. Each starts with an empty book. All commands are
 accepted, with no retries. Equal timestamps are intentional. Sequence order
