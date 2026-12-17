@@ -57,6 +57,7 @@ void validate_view(const Json& view, std::string_view mode) {
 class Adapter {
     std::string executable_, path_, mode_;
     unsigned batch_, timeout_;
+    AdapterInfo* info_;
     std::unique_ptr<Channel> channel_;
     std::deque<Observation> pending_;
     bool restarted_ = false;
@@ -69,6 +70,21 @@ class Adapter {
         auto ready = channel_->exchange(
             {{"type", "hello"}, {"protocol", "1"}, {"mode", mode_}, {"header", header}});
         const auto& modes = ready.at("modes");
+        // Only explain negotiates coverage. A valid declaration can rule out
+        // a mode before any orders are sent. A broken promise is still an error.
+        if (info_ && ready.at("type") == "ready" && ready.at("protocol") == "1" &&
+            ready.at("reset") == true && ready.at("durable") == false && modes.is_array() &&
+            !modes.empty() && std::all_of(modes.begin(), modes.end(), [](const Json& m) {
+                return m.is_string();
+            }) && ready.at("format").is_string() && ready.at("rules").is_string()) {
+            if (ready.at("format") != header.at("format") || ready.at("rules") != header.at("rules"))
+                throw Incompatible("adapter format or rules differ");
+            if (info_->modes.is_null()) info_->modes = modes;
+            if (std::find(info_->modes.begin(), info_->modes.end(), mode_) == info_->modes.end())
+                throw Incompatible("adapter does not offer " + mode_);
+        } else if (info_) {
+            throw std::runtime_error("invalid adapter handshake");
+        }
         if (ready.at("type") != "ready" || ready.at("protocol") != "1" ||
             ready.at("format") != header.at("format") || ready.at("rules") != header.at("rules") ||
             ready.at("reset") != true || ready.at("durable") != false || !modes.is_array() ||
@@ -132,9 +148,9 @@ class Adapter {
 
   public:
     Adapter(std::string executable, std::string path, std::string mode, unsigned batch,
-            unsigned timeout)
+            unsigned timeout, AdapterInfo* info)
         : executable_(std::move(executable)), path_(std::move(path)), mode_(std::move(mode)),
-          batch_(batch), timeout_(timeout) {}
+          batch_(batch), timeout_(timeout), info_(info) {}
 
     std::optional<Observation> next(LogReader& reader) {
         if (pending_.empty()) {
@@ -150,6 +166,8 @@ class Adapter {
                     items = send(batch, fingerprint_);
                     break;
                 } catch (const Disconnected&) {
+                    // A repetition must observe one process, without hidden retries.
+                    if (info_) throw;
                     reconnect(reader.header());
                 }
             }
@@ -165,12 +183,12 @@ class Adapter {
 } // namespace
 
 ViewSource external_source(std::string executable, std::string path, std::string mode,
-                           unsigned batch, unsigned timeout_ms) {
+                           unsigned batch, unsigned timeout_ms, AdapterInfo* info) {
     if (!batch || batch > 64) throw std::invalid_argument("batch-size must be in 1..64");
     if (!timeout_ms || timeout_ms > 60000)
         throw std::invalid_argument("timeout-ms must be in 1..60000");
     auto adapter = std::make_shared<Adapter>(std::move(executable), std::move(path),
-                                             std::move(mode), batch, timeout_ms);
+                                             std::move(mode), batch, timeout_ms, info);
     return [adapter](LogReader& reader) { return adapter->next(reader); };
 }
 } // namespace marketreplay::cli

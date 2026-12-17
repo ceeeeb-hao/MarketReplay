@@ -22,7 +22,7 @@ option(MARKETREPLAY_BUILD_CLI "Build the JSONL command line tool" ON)
 if(MARKETREPLAY_BUILD_CLI)
     find_package(nlohmann_json 3.11 QUIET)
     add_library(replay_cli STATIC src/cli/log.cpp src/cli/compare.cpp src/cli/shrink.cpp
-        src/cli/feed.cpp)
+        src/cli/feed.cpp src/cli/explain.cpp src/cli/digest.cpp)
     target_compile_definitions(replay_cli PRIVATE MARKETREPLAY_VERSION="${PROJECT_VERSION}"
         MR_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
         MR_LEVEL_CACHE=$<BOOL:${MARKETREPLAY_CACHE_LEVEL}>)
@@ -137,6 +137,9 @@ if(BUILD_TESTING)
             target_compile_definitions(marketreplay_demo PRIVATE MARKETREPLAY_CACHE_LEVEL)
         endif()
         target_link_libraries(marketreplay_demo PRIVATE replay_cli)
+        add_test(NAME explain.report COMMAND ${CMAKE_COMMAND}
+            -Dcli=$<TARGET_FILE:marketreplay> -Ddemo=$<TARGET_FILE:marketreplay_demo>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/explain.cmake)
         add_test(NAME feed.gap COMMAND marketreplay feed
             --input ${CMAKE_CURRENT_SOURCE_DIR}/examples/fifo.jsonl --drop-at 2)
         set_tests_properties(feed.gap PROPERTIES PASS_REGULAR_EXPRESSION "\"seq\":\"3\",\"type\":\"snapshot\"")

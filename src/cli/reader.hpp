@@ -48,6 +48,10 @@ struct Observation {
 };
 using ViewSource = std::function<std::optional<Observation>(LogReader&)>;
 Json observe(Engine& engine, const Event& event, std::string_view mode);
+ViewSource engine_source(Engine& engine, std::string_view mode);
+Json compare_report(std::istream& input, Engine& reference, ViewSource next,
+                    std::string_view name, std::string_view mode,
+                    std::chrono::steady_clock::time_point deadline);
 int compare_views(std::istream& input, std::ostream& output, Engine& reference, ViewSource next,
                   std::string_view name, std::string_view mode,
                   std::chrono::steady_clock::time_point deadline);
@@ -55,8 +59,14 @@ void feed(std::istream& input, std::ostream& output, Sequence drop, ViewSource n
 void replay_views(std::istream& input, std::ostream& output, ViewSource next);
 
 #ifdef __linux__
+struct Incompatible : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+struct AdapterInfo {
+    Json modes = nullptr;
+};
 ViewSource external_source(std::string executable, std::string path, std::string mode,
-                           unsigned batch, unsigned timeout_ms);
+                           unsigned batch, unsigned timeout_ms, AdapterInfo* info = nullptr);
 Json recovery_trial(const std::string& log, Sequence at, std::string_view stage,
                     unsigned timeout_ms, void (*hook)(const std::string&));
 #endif

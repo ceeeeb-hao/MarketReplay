@@ -67,24 +67,34 @@ Json difference(const Json& a, const Json& b, const std::string& path = "") {
 }
 } // namespace
 
+ViewSource engine_source(Engine& candidate, std::string_view mode) {
+    scope(mode, candidate.visibility());
+    candidate.reset();
+    return [&candidate, mode](LogReader& reader) -> std::optional<Observation> {
+        auto event = reader.next();
+        if (!event) return std::nullopt;
+        auto view = observe(candidate, *event, mode);
+        return Observation{std::move(*event), std::move(view)};
+    };
+}
+
 int compare(std::istream& input, std::ostream& output, Engine& reference,
             Engine& candidate, std::string_view candidate_name, std::string_view mode,
             Deadline deadline) {
-    scope(mode, candidate.visibility());
-    candidate.reset();
-    return compare_views(
-        input, output, reference,
-        [&](LogReader& reader) -> std::optional<Observation> {
-            auto event = reader.next();
-            if (!event) return std::nullopt;
-            auto view = observe(candidate, *event, mode);
-            return Observation{std::move(*event), std::move(view)};
-        },
-        candidate_name, mode, deadline);
+    return compare_views(input, output, reference, engine_source(candidate, mode),
+                         candidate_name, mode, deadline);
 }
 
 int compare_views(std::istream& input, std::ostream& output, Engine& reference, ViewSource next,
                   std::string_view candidate_name, std::string_view mode, Deadline deadline) {
+    auto report = compare_report(input, reference, std::move(next), candidate_name, mode, deadline);
+    output << report.dump(2) << '\n';
+    return report.at("status") == "match" ? 0 : 1;
+}
+
+// Both commands consume the same evidence. Only compare serializes the v1 wire report.
+Json compare_report(std::istream& input, Engine& reference, ViewSource next,
+                    std::string_view candidate_name, std::string_view mode, Deadline deadline) {
     auto checked = scope(mode, reference.visibility());
     LogReader reader(input);
     Json report{{"mode", mode}, {"scope", checked}, {"header", reader.header()},
@@ -109,15 +119,17 @@ int compare_views(std::istream& input, std::ostream& output, Engine& reference, 
                 report["context"] = context;
                 report["reference_view"] = std::move(expected);
                 report["candidate_view"] = std::move(actual);
-                output << report.dump(2) << '\n';
-                return 1;
+                return report;
             }
             matched = event->seq;
         }
         report["status"] = "match";
         report["commands"] = to_string(matched);
-        output << report.dump(2) << '\n';
-        return 0;
+        return report;
+#ifdef __linux__
+    } catch (const Incompatible&) {
+        throw;
+#endif
     } catch (const TimedOut&) {
         throw;
     } catch (const InputError&) {

@@ -32,6 +32,11 @@ void generate(std::ostream& out, std::string_view scenario, std::uint64_t seed,
 // Return 0 for matching observations or 1 for a divergence. The CLI maps
 // input and runtime exceptions to separate exit codes.
 using Deadline = std::chrono::steady_clock::time_point;
+struct Explain {
+    std::string path, candidate, adapter, required, optional, format, executable;
+    unsigned batch = 1, timeout_ms = 5000;
+};
+int explain(std::ostream& out, Engine* candidate, const Explain& options);
 struct TimedOut : std::runtime_error { TimedOut() : std::runtime_error("trial timed out") {} };
 int compare(std::istream& input, std::ostream& output, Engine& reference,
             Engine& candidate, std::string_view candidate_name, std::string_view mode,

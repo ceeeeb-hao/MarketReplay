@@ -1,6 +1,31 @@
 # Verification report design
 
-Draft for an offline comparison of one candidate with one reference on
+## Run an explanation
+
+From the repository root after a [test build](build.md), try the normal
+candidate and then the deliberate FIFO fault. The second command returns 1.
+
+```sh
+build/release/marketreplay explain --input examples/fifo.jsonl
+build/release/marketreplay_demo explain --input examples/fifo.jsonl --candidate faulty-fifo --format markdown
+```
+
+The default JSON report requires `full,trades` and supplements them with
+`aggregate`. Use `--required trades` for a peer that only exposes fills.
+Optional modes default to the remaining modes. Specify an explicit list
+or `--optional none` to limit the work. Write to a new file with `--output`.
+The command reads and validates the entire log before starting fresh replays.
+On Linux, `--adapter PATH` replaces the built-in candidate. The first ready
+message declares coverage. Use a supported required mode first for peers
+that exit on an unsupported request. A disconnected run is invalid and
+does not silently reconnect.
+
+Exit 0 indicates agreement, 1 a difference, unstable result or missing required
+coverage, 2 invalid arguments or input, and 3 execution errors. Inspect
+`summary.status` and the coverage table before interpreting a result.
+An invalid invocation can fail before producing a report.
+
+This report compares one offline candidate with one reference on
 one immutable input. Read the [FIFO example](../tests/matching/fifo.report.md)
 beside its [JSON representation](../tests/matching/fifo.report.json).
 The existing [compare output and exit codes](compatibility.md) stay unchanged.
@@ -36,8 +61,7 @@ unchanged. Never derive a missing candidate view from the reference.
 
 An optional mode ruled out before execution stays in the report as
 `incomparable` with a reason and zero runs. Omit it from the overall
-verdict. A required mode
-cannot be silently downgraded. Once an optional mode actually runs, keep
+verdict. A required mode cannot be silently downgraded. Once an optional mode runs, keep
 any error, drift or difference in the verdict. Never turn an observed
 failure into a skip.
 

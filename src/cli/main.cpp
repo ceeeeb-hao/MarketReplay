@@ -27,7 +27,7 @@ constexpr auto usage =
     "marketreplay --help | --version [--json]\n"
     "marketreplay feed --input FILE [--drop-at N] [--output FILE]\n"
 #ifdef __linux__
-    "Linux: compare, replay (max speed) and feed also accept --adapter PATH "
+    "Linux: compare, explain, replay (max speed) and feed also accept --adapter PATH "
     "[--batch-size 1..64] [--timeout-ms N] instead of a built-in engine\n"
     "marketreplay matrix --input FILE [--at all|N,...] [--stages all|NAME,...] "
     "[--seed N] [--repeat N] [--timeout-ms N]\n"
@@ -41,6 +41,8 @@ constexpr auto usage =
 #endif
     "marketreplay compare --input FILE [--reference reference] [--candidate indexed] "
     "[--mode full|trades|aggregate] [--output FILE]\n"
+    "marketreplay explain --input FILE [--candidate indexed] [--required full,trades] "
+    "[--optional aggregate|none] [--format json|markdown] [--output FILE]\n"
     "marketreplay replay --input FILE [--engine reference] [--speed max|N] [--output FILE]\n"
     "marketreplay generate --scenario fifo|sweep|cancel|retry [--seed N] [--rounds N] [--output "
     "FILE]\n";
@@ -174,6 +176,28 @@ int run(int argc, char** argv) {
         if (!input) throw std::invalid_argument("cannot open input");
         auto next = adapter("aggregate", source);
         feed(input, output(), drop, std::move(next));
+    } else if (action == "explain") {
+        Explain cfg;
+        cfg.path = take("--input", "");
+        if (cfg.path.empty()) throw std::invalid_argument("missing --input");
+        cfg.executable = argv[0];
+        cfg.required = take("--required", "full,trades");
+        cfg.optional = take("--optional", "");
+        cfg.format = take("--format", "json");
+        std::unique_ptr<marketreplay::Engine> candidate;
+#ifdef __linux__
+        cfg.adapter = take("--adapter", "");
+        if (!cfg.adapter.empty()) {
+            cfg.batch = decimal<unsigned>(take("--batch-size", "1"), "batch-size");
+            cfg.timeout_ms = decimal<unsigned>(take("--timeout-ms", "5000"), "timeout-ms");
+            cfg.candidate = "external";
+        } else
+#endif
+        {
+            cfg.candidate = take("--candidate", "indexed");
+            candidate = make_candidate(cfg.candidate);
+        }
+        status = explain(output(), candidate.get(), cfg);
     } else if (action == "compare") {
         if (take("--reference", "reference") != "reference")
             throw std::invalid_argument("unknown reference engine");
@@ -256,13 +280,14 @@ int main(int argc, char** argv) {
         }
         return std::cout ? 0 : 1;
     }
-    if (action != "compare" && action != "matrix" && action != "shrink" && action != "feed" &&
-        action != "replay" && action != "generate" && action != "verify-recovery" &&
+    if (action != "compare" && action != "explain" && action != "matrix" && action != "shrink" &&
+        action != "feed" && action != "replay" && action != "generate" && action != "verify-recovery" &&
         action != "inspect-recovery") {
         std::cerr << usage;
         return 2;
     }
-    const bool comparing = action == "compare" || action == "matrix" || action == "shrink";
+    const bool comparing = action == "compare" || action == "explain" ||
+                           action == "matrix" || action == "shrink";
     try {
         std::cout.exceptions(std::ios::failbit | std::ios::badbit);
         return run(argc, argv);
