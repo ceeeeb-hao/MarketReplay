@@ -70,26 +70,30 @@ class Adapter {
         auto ready = channel_->exchange(
             {{"type", "hello"}, {"protocol", "1"}, {"mode", mode_}, {"header", header}});
         const auto& modes = ready.at("modes");
-        // Only explain negotiates coverage. A valid declaration can rule out
-        // a mode before any orders are sent. A broken promise is still an error.
-        if (info_ && ready.at("type") == "ready" && ready.at("protocol") == "1" &&
-            ready.at("reset") == true && ready.at("durable") == false && modes.is_array() &&
-            !modes.empty() && std::all_of(modes.begin(), modes.end(), [](const Json& m) {
-                return m.is_string();
-            }) && ready.at("format").is_string() && ready.at("rules").is_string()) {
-            if (ready.at("format") != header.at("format") || ready.at("rules") != header.at("rules"))
-                throw Incompatible("adapter format or rules differ");
-            if (info_->modes.is_null()) info_->modes = modes;
-            if (std::find(info_->modes.begin(), info_->modes.end(), mode_) == info_->modes.end())
-                throw Incompatible("adapter does not offer " + mode_);
-        } else if (info_) {
-            throw std::runtime_error("invalid adapter handshake");
-        }
         if (ready.at("type") != "ready" || ready.at("protocol") != "1" ||
-            ready.at("format") != header.at("format") || ready.at("rules") != header.at("rules") ||
-            ready.at("reset") != true || ready.at("durable") != false || !modes.is_array() ||
-            std::find(modes.begin(), modes.end(), mode_) == modes.end())
+            ready.at("reset") != true || ready.at("durable") != false || !modes.is_array())
             throw std::runtime_error("incompatible adapter capabilities");
+        const bool compatible = ready.at("format") == header.at("format") &&
+                                ready.at("rules") == header.at("rules");
+        const bool supported = std::find(modes.begin(), modes.end(), mode_) != modes.end();
+        if (!info_) {
+            if (!compatible || !supported)
+                throw std::runtime_error("incompatible adapter capabilities");
+            return;
+        }
+
+        // Only explain negotiates coverage. A broken promise after negotiation
+        // is an error, even if the missing mode was originally optional.
+        if (modes.empty() || !ready.at("format").is_string() || !ready.at("rules").is_string() ||
+            !std::all_of(modes.begin(), modes.end(), [](const Json& m) { return m.is_string(); }))
+            throw std::runtime_error("invalid adapter handshake");
+        if (!info_->modes.is_null() &&
+            (!compatible || !std::is_permutation(modes.begin(), modes.end(),
+                                                  info_->modes.begin(), info_->modes.end())))
+            throw std::runtime_error("adapter capabilities or rules changed");
+        if (!compatible) throw Incompatible("adapter format or rules differ");
+        info_->modes = modes;
+        if (!supported) throw Incompatible("adapter does not offer " + mode_);
     }
 
     Batch read(LogReader& reader, Sequence limit) const {

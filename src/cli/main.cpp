@@ -42,7 +42,8 @@ constexpr auto usage =
     "marketreplay compare --input FILE [--reference reference] [--candidate indexed] "
     "[--mode full|trades|aggregate] [--output FILE]\n"
     "marketreplay explain --input FILE [--candidate indexed] [--required full,trades] "
-    "[--optional aggregate|none] [--format json|markdown] [--output FILE]\n"
+    "[--optional aggregate|none] [--repeat N] [--recheck N] [--format json|markdown] "
+    "[--output FILE]\n"
     "marketreplay replay --input FILE [--engine reference] [--speed max|N] [--output FILE]\n"
     "marketreplay generate --scenario fifo|sweep|cancel|retry [--seed N] [--rounds N] [--output "
     "FILE]\n";
@@ -184,6 +185,8 @@ int run(int argc, char** argv) {
         cfg.required = take("--required", "full,trades");
         cfg.optional = take("--optional", "");
         cfg.format = take("--format", "json");
+        cfg.repeat = decimal<unsigned>(take("--repeat", "3"), "repeat");
+        cfg.recheck = decimal<unsigned>(take("--recheck", "10"), "recheck");
         std::unique_ptr<marketreplay::Engine> candidate;
 #ifdef __linux__
         cfg.adapter = take("--adapter", "");

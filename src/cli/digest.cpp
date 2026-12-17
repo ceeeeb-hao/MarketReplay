@@ -72,16 +72,16 @@ std::string Digest::hex() const {
     return out;
 }
 
-std::string file_digest(const std::string& path) {
+std::string file_digest(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
-    if (!in) throw std::runtime_error("cannot open: " + path);
+    if (!in) throw std::runtime_error("cannot open: " + path.string());
     Digest hash;
     char buf[16384];
     while (in) {
         in.read(buf, sizeof buf);
         hash.add({buf, static_cast<std::size_t>(in.gcount())});
     }
-    if (in.bad() || !in.eof()) throw std::runtime_error("cannot read: " + path);
+    if (in.bad() || !in.eof()) throw std::runtime_error("cannot read: " + path.string());
     return hash.hex();
 }
 } // namespace marketreplay::cli

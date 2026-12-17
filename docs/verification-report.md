@@ -16,9 +16,40 @@ Optional modes default to the remaining modes. Specify an explicit list
 or `--optional none` to limit the work. Write to a new file with `--output`.
 The command reads and validates the entire log before starting fresh replays.
 On Linux, `--adapter PATH` replaces the built-in candidate. The first ready
-message declares coverage. Use a supported required mode first for peers
-that exit on an unsupported request. A disconnected run is invalid and
-does not silently reconnect.
+message declares coverage. Required modes run before optional modes, each
+in the order full, trades, aggregate. For a peer that exits on an unsupported
+request, require only modes it accepts. A disconnected run is invalid and
+does not silently reconnect. The peer must advertise the same capabilities
+throughout. Each repetition starts a new process.
+
+### Repeatability
+
+All participating modes start with `--repeat 3` fresh comparisons. A mode
+that differs gets `--recheck 10` **additional** comparisons. Set the first
+count to 2–1000 and the second to 0–1000. To inspect a single run, use
+[`compare`](compare.md). These are finite checks, not a proof of determinism.
+
+With the four-command FIFO demo the default schedule gives the following
+results. The three checks have independent stopping points.
+
+| Mode | Comparisons | Through | Observation |
+| --- | ---: | ---: | --- |
+| full | 13 | 3 | The queue starts with 30 instead of 40. |
+| trades | 13 | 4 | Maker 30 receives the six-lot fill expected for maker 40. |
+| aggregate | 3 | 4 | Level totals agree. Depth cannot identify the maker. |
+
+Each pass compares candidate observations against the first pass in order.
+The first pass uses temporary disk space proportional to its serialized
+views. For large resting books this can be much larger than the input log.
+The input itself is held in memory. The temporary file closes after each
+mode. A read or write failure invalidates the check.
+
+On `unstable`, inspect `modes.<mode>.drift` for the earliest differing
+command, both attempt numbers and both candidate views. `through_seq` is
+the last command reached by **all** completed passes. Each pass also has
+its own endpoint. Only a stable `divergence` sets `reduction_allowed` and
+`regression_analysis_allowed` in the summary. These flags guide downstream
+tools. This command neither runs the reducer nor assigns blame to a version.
 
 Exit 0 indicates agreement, 1 a difference, unstable result or missing required
 coverage, 2 invalid arguments or input, and 3 execution errors. Inspect
@@ -124,9 +155,18 @@ session name. Record the rule and format versions, units, source revision,
 executable fingerprints, runtime, adapter dependencies, declared modes,
 batch size, model settings and any seed or fault schedule used.
 
-For an observation, retain one record in `evidence.runs` per attempt with
-mode, attempt number, exit code, raw report and diagnostic paths, and
-ordered candidate evidence or its digest. Count completed comparisons
-separately from attempts. Preserve raw views around drift for diagnosis.
-If comparison stopped at the first differing row, repeatability only
-covers that prefix. Keep private logs out of published examples.
+The JSON observation keeps an inline record per comparison attempt under
+`evidence.runs`. Each completed record identifies its mode, attempt, last
+sequence and comparison exit code. The first occurrence includes the raw
+`report`. For repeats, `report_attempt` points to the earlier attempt in
+the same mode. Failures carry an error instead. A comparison exit code is
+distinct from the exit status of a child process. Capture adapter stderr
+separately and record source revision, dependencies and runtime options
+when archiving results. The binary hashes only identify the files read.
+
+`views_sha256` covers the compact JSON of each candidate view in sequence
+with sorted object keys, original array order and a single LF after every
+view, including empty effects. `frequencies` maps these digests to counts.
+Drift detection compares actual rows. If comparison stopped at the first
+differing row, repeatability only covers that prefix. Keep private logs
+out of published examples.

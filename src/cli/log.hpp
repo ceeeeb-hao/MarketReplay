@@ -35,6 +35,7 @@ using Deadline = std::chrono::steady_clock::time_point;
 struct Explain {
     std::string path, candidate, adapter, required, optional, format, executable;
     unsigned batch = 1, timeout_ms = 5000;
+    unsigned repeat = 3, recheck = 10;
 };
 int explain(std::ostream& out, Engine* candidate, const Explain& options);
 struct TimedOut : std::runtime_error { TimedOut() : std::runtime_error("trial timed out") {} };

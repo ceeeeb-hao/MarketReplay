@@ -3,8 +3,17 @@
 #include "reader.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
+#include <map>
 #include <sstream>
+
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#elif defined(__linux__)
+#include <fcntl.h>
+#endif
 
 namespace marketreplay::cli {
 namespace {
@@ -26,6 +35,8 @@ std::vector<std::string> parse_modes(std::string_view list) {
 }
 
 Json coverage(const Explain& cfg) {
+    if (cfg.repeat < 2 || cfg.repeat > 1000 || cfg.recheck > 1000)
+        throw std::invalid_argument("expected repeat 2..1000 and recheck 0..1000");
     if (cfg.format != "json" && cfg.format != "markdown")
         throw std::invalid_argument("expected --format json|markdown");
     if (!cfg.batch || cfg.batch > 64 || !cfg.timeout_ms || cfg.timeout_ms > 60000)
@@ -107,6 +118,9 @@ void summarize(Json& report) {
             if (s == "incomparable" && !result.at("required").get<bool>()) continue;
         }
         if (rank(s) > rank(status)) status = s;
+        if ((s == "divergence" || s == "unstable") &&
+            result.at("through_seq") != report.at("input").at("commands"))
+            gaps.push_back(std::string(mode) + "_suffix");
         if (s != "divergence") continue;
         auto seq = decimal<Sequence>(result.at("through_seq").get<std::string>(), "seq");
         Json pointer = {{"mode", mode}, {"seq", to_string(seq)}};
@@ -115,9 +129,8 @@ void summarize(Json& report) {
             first = pointer;
         }
         if (std::string_view(mode) == "trades" &&
-            result.at("reference_trade") != result.at("candidate_trade")) fill = pointer;
-        if (result.at("through_seq") != report.at("input").at("commands"))
-            gaps.push_back(std::string(mode) + "_suffix");
+            result.at("reference_trade") != result.at("candidate_trade"))
+            fill = pointer;
     }
     if (status == "divergence")
         gaps.push_back("source_location");
@@ -125,13 +138,79 @@ void summarize(Json& report) {
         first = nullptr;
         fill = nullptr;
     }
-    gaps.push_back("repeatability");
+    if (results.contains("aggregate") && results.at("aggregate").at("through_seq") != nullptr)
+        gaps.push_back("maker_from_depth");
     summary = {{"status", status},
-               {"provisional", true},
+               {"reduction_allowed", status == "divergence"},
+               {"regression_analysis_allowed", status == "divergence"},
                {"first_difference", first},
                {"first_fill_difference", fill},
                {"unknown", gaps}};
 }
+
+// Store the first pass on disk. Keeping every full book in RAM can cost
+// quadratic space on a long stream of resting orders. Only witnesses survive.
+class Baseline {
+    struct Close {
+        void operator()(std::FILE* file) const { std::fclose(file); }
+    };
+    std::unique_ptr<std::FILE, Close> file_;
+    Sequence earliest_ = 0;
+
+  public:
+    Json drift = nullptr;
+
+    void begin(unsigned attempt) {
+        if (attempt == 1) {
+#ifdef _WIN32
+            // The CRT tmpfile can require write access to the drive root.
+            wchar_t folder[MAX_PATH + 1], path[MAX_PATH + 1];
+            auto n = GetTempPathW(MAX_PATH + 1, folder);
+            if (n && n <= MAX_PATH && GetTempFileNameW(folder, L"mrp", 0, path)) {
+                file_.reset(_wfopen(path, L"w+bD"));
+                if (!file_) DeleteFileW(path);
+            }
+#else
+            file_.reset(std::tmpfile());
+#endif
+            if (!file_) throw std::runtime_error("cannot create temporary observation file");
+#ifdef __linux__
+            // The adapter must not inherit the previous attempt's observations.
+            if (fcntl(fileno(file_.get()), F_SETFD, FD_CLOEXEC) < 0)
+                throw std::runtime_error("cannot isolate temporary observations");
+#endif
+        } else if (std::fseek(file_.get(), 0, SEEK_SET) != 0) {
+            throw std::runtime_error("cannot rewind observations");
+        }
+    }
+
+    void observe(unsigned attempt, const Observation& item, const std::string& bytes) {
+        const auto seq = item.event.seq;
+        auto* f = file_.get();
+        std::size_t size = bytes.size();
+        if (attempt == 1) {
+            if (std::fwrite(&size, sizeof size, 1, f) != 1 ||
+                std::fwrite(bytes.data(), 1, size, f) != size)
+                throw std::runtime_error("cannot write observations");
+            return;
+        }
+        // Once we have a witness, a later row cannot move the first drift
+        // earlier. The next fresh run will still check the entire prefix.
+        if (earliest_ && seq >= earliest_) return;
+        if (std::fread(&size, sizeof size, 1, f) != 1)
+            throw std::runtime_error("missing baseline observation");
+        std::string first(size, '\0');
+        if (std::fread(first.data(), 1, size, f) != size)
+            throw std::runtime_error("cannot read observations");
+        if (first == bytes) return;
+        earliest_ = seq;
+        drift = {{"seq", to_string(seq)},
+                 {"first_attempt", "1"},
+                 {"attempt", to_string(attempt)},
+                 {"first_view", Json::parse(first)},
+                 {"other_view", item.view}};
+    }
+};
 
 void run_mode(const Explain& cfg, Engine* candidate, const std::string& mode,
               const std::string& bytes, Json& report) {
@@ -146,62 +225,106 @@ void run_mode(const Explain& cfg, Engine* candidate, const std::string& mode,
         result["reason"] = "mode unavailable";
         return;
     }
-    Json run = {{"mode", mode}, {"attempt", "1"}};
-    try {
-        std::istringstream stream(bytes);
-        auto reference = make_reference();
-        ViewSource source;
-        if (candidate) source = engine_source(*candidate, mode);
+
+    Baseline baseline;
+    struct Occurrences {
+        unsigned count = 0, first_attempt = 0;
+    };
+    std::map<std::string, Occurrences> frequencies;
+    auto& runs = report["evidence"]["runs"];
+    const auto first = runs.size();
+    Sequence through = 0;
+    unsigned limit = cfg.repeat;
+    for (unsigned attempt = 1; attempt <= limit; ++attempt) {
+        Json run = {{"mode", mode}, {"attempt", to_string(attempt)}};
 #ifdef __linux__
         AdapterInfo info{capabilities};
-        if (!candidate)
-            source = external_source(cfg.adapter, cfg.path, mode, cfg.batch, cfg.timeout_ms, &info);
 #endif
-        Digest trace;
-        auto capture = [&](LogReader& reader) {
-            auto item = source(reader);
-            if (item) {
-                trace.add(item->view.dump());
-                trace.add("\n");
+        try {
+            baseline.begin(attempt);
+            std::istringstream stream(bytes);
+            auto reference = make_reference();
+            ViewSource source;
+            if (candidate) source = engine_source(*candidate, mode);
+#ifdef __linux__
+            else
+                source =
+                    external_source(cfg.adapter, cfg.path, mode, cfg.batch, cfg.timeout_ms, &info);
+#endif
+            Digest trace;
+            auto capture = [&](LogReader& reader) {
+                auto item = source(reader);
+                if (item) {
+                    auto encoded = item->view.dump();
+                    trace.add(encoded);
+                    trace.add("\n");
+                    baseline.observe(attempt, *item, encoded);
+                }
+                return item;
+            };
+            auto raw =
+                compare_report(stream, *reference, capture, cfg.candidate, mode, Deadline::max());
+#ifdef __linux__
+            if (!candidate) capabilities = info.modes;
+#endif
+            bool diff = raw.at("status") == "divergence";
+            const auto& end = raw.at(diff ? "seq" : "commands");
+            auto last = decimal<Sequence>(end.get<std::string>(), "seq");
+            through = attempt == 1 ? last : std::min(through, last);
+            if (diff || !baseline.drift.is_null()) limit = cfg.repeat + cfg.recheck;
+            completed = to_string(attempt);
+            run["exit_code"] = diff ? 1 : 0;
+            run["through_seq"] = end;
+            auto digest = trace.hex();
+            run["views_sha256"] = digest;
+            // Large books can produce large raw reports. Link exact repeats
+            // to the first occurrence within this mode.
+            auto& seen = frequencies[digest];
+            if (seen.count++ == 0) {
+                seen.first_attempt = attempt;
+                run["report"] = std::move(raw);
+            } else {
+                run["report_attempt"] = to_string(seen.first_attempt);
             }
-            return item;
-        };
-        auto raw =
-            compare_report(stream, *reference, capture, cfg.candidate, mode, Deadline::max());
+        } catch (const std::exception& e) {
+            result["reason"] = e.what();
 #ifdef __linux__
-        if (!candidate) capabilities = info.modes;
+            if (attempt == 1 && dynamic_cast<const Incompatible*>(&e)) {
+                capabilities = info.modes;
+                result["status"] = "incomparable";
+                return;
+            }
 #endif
-        bool diff = raw.at("status") == "divergence";
-        result["status"] = raw.at("status");
-        result["through_seq"] = raw.at(diff ? "seq" : "commands");
-        if (diff) record_difference(result, raw, mode);
-        completed = "1";
-        run["exit_code"] = diff ? 1 : 0;
-        run["views_sha256"] = trace.hex();
-        run["report"] = std::move(raw);
-#ifdef __linux__
-    } catch (const Incompatible& e) {
-        result["status"] = "incomparable";
-        result["reason"] = e.what();
-        return;
-#endif
-    } catch (const std::exception& e) {
-        result["status"] = "invalid";
-        result["reason"] = e.what();
-        run["exit_code"] = 3;
-        run["error"] = e.what();
+            result["status"] = "invalid";
+            run["exit_code"] = 3;
+            run["error"] = e.what();
+            runs.push_back(std::move(run));
+            return;
+        }
+        runs.push_back(std::move(run));
     }
-    report["evidence"]["runs"].push_back(std::move(run));
+    result["through_seq"] = to_string(through);
+    for (const auto& [digest, seen] : frequencies)
+        result["frequencies"][digest] = to_string(seen.count);
+    const auto& raw = runs.at(first).at("report");
+    if (!baseline.drift.is_null()) {
+        result["status"] = "unstable";
+        result["drift"] = std::move(baseline.drift);
+    } else {
+        result["status"] = raw.at("status");
+        if (raw.at("status") == "divergence") record_difference(result, raw, mode);
+    }
 }
+
 // Render from the same summary as JSON. No second pass over the input.
 void markdown(std::ostream& out, const Json& report) {
     const auto& summary = report.at("summary");
     const auto& results = report.at("modes");
     auto text = [](const Json& j) { return j.is_string() ? j.get<std::string>() : j.dump(); };
     out << "# MarketReplay · " << text(summary.at("status")) << "\n\n";
-    if (summary.value("provisional", false))
-        out << "Provisional. Repeatability has not been checked.\n\n";
-    auto show = [&](const char* label, const Json& pointer) {
+    if (summary.at("status") == "unstable")
+        out << "Candidate outputs changed. Suspend reduction and version attribution.\n\n";
+    auto show = [&](const char* label, const Json& pointer, bool show_fill) {
         out << "**" << label << "** ";
         if (pointer.is_null()) {
             out << (summary.at("status") == "match" ? "None within coverage." : "Not established.")
@@ -214,16 +337,23 @@ void markdown(std::ostream& out, const Json& report) {
         out << "Command " << text(pointer.at("seq")) << " (" << key << ") · `"
             << text(diff.at("field")) << "` expected `" << diff.at("expected").dump() << "`, got `"
             << diff.at("actual").dump() << "`.\n\n";
-        if (key == "trades") {
+        if (show_fill) {
             out << "Reference fill `" << item.at("reference_trade").dump() << "` · candidate fill `"
                 << item.at("candidate_trade").dump() << "`\n\n";
         }
     };
-    show("First visible difference", summary.at("first_difference"));
-    show("First affected fill", summary.at("first_fill_difference"));
+    show("First visible difference", summary.at("first_difference"), false);
+    show("First affected fill", summary.at("first_fill_difference"), true);
     out << "**Unknown or unobserved**";
     if (summary.at("unknown").empty()) out << " No gaps in the requested views.";
-    for (const auto& gap : summary.at("unknown")) out << " `" << text(gap) << "`";
+    for (const auto& gap : summary.at("unknown")) {
+        if (gap == "maker_from_depth")
+            out << " Depth totals cannot identify the maker.";
+        else if (gap == "source_location")
+            out << " The responsible code is unknown.";
+        else
+            out << " `" << text(gap) << "`";
+    }
     out << "\n\n| Mode | Required | Status | Through | Completed |\n| --- | --- | --- | --- | --- "
            "|\n";
     for (auto mode : modes) {
@@ -236,6 +366,12 @@ void markdown(std::ostream& out, const Json& report) {
     out << "\n";
     if (report.contains("error")) out << "    " << report.at("error").dump() << "\n";
     for (const auto& [mode, item] : results.items()) {
+        if (item.contains("drift")) {
+            const auto& drift = item.at("drift");
+            out << "**" << mode << " drift at command " << text(drift.at("seq"))
+                << "**\n\n    Attempt 1 " << drift.at("first_view").dump() << "\n    Attempt "
+                << text(drift.at("attempt")) << " " << drift.at("other_view").dump() << "\n\n";
+        }
         if (item.contains("reason"))
             out << "    " << mode << " " << item.at("reason").dump() << "\n";
     }
@@ -253,8 +389,8 @@ int explain(std::ostream& out, Engine* candidate, const Explain& cfg) {
                    {"input", {{"path", cfg.path}}},
                    {"evidence", {{"runs", Json::array()}}},
                    {"repetitions",
-                    {{"initial_per_mode", "1"},
-                     {"additional_on_difference", "0"},
+                    {{"initial_per_mode", to_string(cfg.repeat)},
+                     {"additional_on_difference", to_string(cfg.recheck)},
                      {"completed", Json::object()}}}};
     auto& setup = report["setup"];
     setup = {{"version", MARKETREPLAY_VERSION},
@@ -265,8 +401,15 @@ int explain(std::ostream& out, Engine* candidate, const Explain& cfg) {
              {"batch_size", to_string(cfg.batch)},
              {"reset", true},
              {"durable", false},
-             {"capabilities", candidate ? Json(modes) : Json(nullptr)},
+             {"capabilities", nullptr},
              {"binary_sha256", nullptr}};
+    if (candidate) {
+        auto v = candidate->visibility();
+        auto& supported = setup["capabilities"] = Json::array();
+        if (v.queues && v.active_ids && v.trades && v.receipts) supported.push_back("full");
+        if (v.trades) supported.push_back("trades");
+        if (v.levels) supported.push_back("aggregate");
+    }
 #ifdef __linux__
     setup["platform"] = "linux";
     if (!candidate) {
@@ -274,12 +417,13 @@ int explain(std::ostream& out, Engine* candidate, const Explain& cfg) {
         setup["timeout_ms"] = to_string(cfg.timeout_ms);
     }
     const std::string executable = "/proc/self/exe";
-#else
-#ifdef _WIN32
+#elif defined(_WIN32)
     setup["platform"] = "windows";
+    std::wstring executable(32768, L'\0');
+    executable.resize(
+        GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size())));
 #else
     setup["platform"] = "other";
-#endif
     auto& executable = cfg.executable;
 #endif
     int code = 0;
@@ -306,6 +450,8 @@ int explain(std::ostream& out, Engine* candidate, const Explain& cfg) {
         report["modes"] = Json::object();
         report["error"] = {{"stage", "preflight"}, {"exit_code", code}, {"reason", e.what()}};
         report["summary"] = {{"status", "invalid"},
+                             {"reduction_allowed", false},
+                             {"regression_analysis_allowed", false},
                              {"first_difference", nullptr},
                              {"first_fill_difference", nullptr},
                              {"unknown", Json::array({"all_modes"})}};

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -18,5 +19,5 @@ class Digest {
     void add(std::string_view bytes);
     std::string hex() const;
 };
-std::string file_digest(const std::string& path);
+std::string file_digest(const std::filesystem::path& path);
 } // namespace marketreplay::cli

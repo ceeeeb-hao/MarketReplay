@@ -101,7 +101,7 @@ if(BUILD_TESTING)
                     $<TARGET_FILE_DIR:marketreplay_load> ${case})
                 set_tests_properties(load.${case} PROPERTIES TIMEOUT 60)
             endforeach()
-            foreach(case IN ITEMS equivalence handshake restart timeout frames depth)
+            foreach(case IN ITEMS equivalence handshake restart timeout frames depth explain)
                 add_test(NAME adapter.${case} COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/adapter.py $<TARGET_FILE:marketreplay>
                     $<TARGET_FILE:marketreplay_adapter> ${case})
@@ -137,6 +137,10 @@ if(BUILD_TESTING)
             target_compile_definitions(marketreplay_demo PRIVATE MARKETREPLAY_CACHE_LEVEL)
         endif()
         target_link_libraries(marketreplay_demo PRIVATE replay_cli)
+        add_executable(repeat_tests tests/repeat_tests.cpp)
+        target_include_directories(repeat_tests PRIVATE src/cli)
+        target_link_libraries(repeat_tests PRIVATE replay_cli)
+        add_test(NAME explain.repeat COMMAND repeat_tests ${CMAKE_CURRENT_SOURCE_DIR}/examples/fifo.jsonl)
         add_test(NAME explain.report COMMAND ${CMAKE_COMMAND}
             -Dcli=$<TARGET_FILE:marketreplay> -Ddemo=$<TARGET_FILE:marketreplay_demo>
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/explain.cmake)
