@@ -1,5 +1,47 @@
 # Hand-checked matching cases
 
+## Run the six cases on Linux
+
+Build the [standalone Liquibook adapter](../../adapters/liquibook/README.md)
+and the CLI. From the repository root, choose a **new** output directory.
+The runner uses Python 3.8+ and its standard library.
+
+```sh
+python3 tests/matching/run.py --cli build/release/marketreplay \
+  --liquibook build/liquibook/marketreplay_liquibook --output build/matching
+```
+
+Use `--suite liquibook` for the real engine and required-view check only.
+Use `--suite teaching` without `--liquibook` for the injected fault only.
+The default runs both, starting with Liquibook. No upstream code is patched.
+Each case invokes [explain](../../docs/verification-report.md) with required
+trades, optional full queues and depth, one event per batch, three fresh
+processes per supported mode and ten more for a differing mode.
+
+Open `summary.md` for side-by-side links or `summary.json` for automation.
+The runner exits 0 when every selected check meets its expectation. This
+includes expected differences and the required-view refusal. A failed check
+returns 1 and retains the underlying streams for inspection.
+
+| Output directory | What to inspect |
+| --- | --- |
+| `liquibook/<case>/` | The original JSON report and `callbacks.jsonl` from the unmodified upstream book. Each process starts a new trace header. |
+| `required-full/fifo/` | Requiring queues from the trades-only adapter must yield `incomparable` with zero comparisons. |
+| `teaching/<case>/` | Independent Python peer reports. The only injection is [Requeue.partial_fill](../../examples/acceptance/fifo_bug.py), which resets the maker's priority on partial fills. |
+
+For Liquibook, check each raw callback against the hand calculations, then
+check the digest of every normalized trade stream, including commands with
+no fills. A missing callback or an unsupported view cannot be supplied by
+the reference. Agreement says nothing about the internal queue.
+
+For the teaching peer, expect a queue change at command 3 in FIFO, mirror
+and cancel-remainder. Only FIFO and mirror change the maker at command 4
+from 40 to 30. In cancel-remainder, the cancellation removes the displaced
+order before the next trade. All six depth checks should match. The separate
+three-command prefix is reserved for the follow-up experiment.
+
+## Hand calculations
+
 See the [FIFO report example](fifo.report.md) and its [JSON counterpart](fifo.report.json)
 for how to distinguish a queue change from its first effect on a fill.
 

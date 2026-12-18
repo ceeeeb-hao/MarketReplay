@@ -57,6 +57,10 @@ including the two initial empty arrays. The adapter exposes no queue, receipt,
 active IDs or depth. The default `explain` requires full queues and will
 report insufficient coverage unless you specify `--required trades`.
 
+Run the [six hand-checked cases](../../tests/matching/README.md) to keep
+the original callbacks and compare results alongside the separate Python
+teaching fault. The runner also checks the missing required queue view.
+
 ## Inspect the original callbacks
 
 For a single pass with synthetic data, opt into a diagnostic stream on stderr.
