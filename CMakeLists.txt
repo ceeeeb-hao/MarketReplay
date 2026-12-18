@@ -107,6 +107,9 @@ if(BUILD_TESTING)
                     $<TARGET_FILE:marketreplay_adapter> ${case})
                 set_tests_properties(adapter.${case} PROPERTIES TIMEOUT 45)
             endforeach()
+            add_test(NAME search.external COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/external_shrink.py $<TARGET_FILE:marketreplay>)
+            set_tests_properties(search.external PROPERTIES TIMEOUT 120)
             foreach(case IN ITEMS noisy budgets matrix recovery identity)
                 add_test(NAME search.${case} COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/search.py $<TARGET_FILE:marketreplay>

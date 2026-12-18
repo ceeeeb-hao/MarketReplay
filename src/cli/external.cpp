@@ -66,7 +66,8 @@ class Adapter {
     std::uint64_t fingerprint_ = basis;
 
     void start(const Json& header) {
-        channel_ = std::make_unique<Channel>(executable_, timeout_);
+        channel_ = std::make_unique<Channel>(executable_, timeout_,
+                                              info_ ? info_->deadline : Deadline::max());
         auto ready = channel_->exchange(
             {{"type", "hello"}, {"protocol", "1"}, {"mode", mode_}, {"header", header}});
         const auto& modes = ready.at("modes");
@@ -82,7 +83,7 @@ class Adapter {
             return;
         }
 
-        // Only explain negotiates coverage. A broken promise after negotiation
+        // Explain and shrink negotiate coverage. A broken promise after negotiation
         // is an error, even if the missing mode was originally optional.
         if (modes.empty() || !ready.at("format").is_string() || !ready.at("rules").is_string() ||
             !std::all_of(modes.begin(), modes.end(), [](const Json& m) { return m.is_string(); }))
@@ -156,6 +157,10 @@ class Adapter {
         : executable_(std::move(executable)), path_(std::move(path)), mode_(std::move(mode)),
           batch_(batch), timeout_(timeout), info_(info) {}
 
+    void finish() {
+        channel_->finish();
+    }
+
     std::optional<Observation> next(LogReader& reader) {
         if (pending_.empty()) {
             if (!channel_) start(reader.header());
@@ -193,6 +198,8 @@ ViewSource external_source(std::string executable, std::string path, std::string
         throw std::invalid_argument("timeout-ms must be in 1..60000");
     auto adapter = std::make_shared<Adapter>(std::move(executable), std::move(path),
                                              std::move(mode), batch, timeout_ms, info);
+    if (info && info->deadline != Deadline::max())
+        info->finish = [adapter] { adapter->finish(); };
     return [adapter](LogReader& reader) { return adapter->next(reader); };
 }
 } // namespace marketreplay::cli

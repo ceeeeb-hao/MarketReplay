@@ -46,11 +46,13 @@ int compare(std::istream& input, std::ostream& output, Engine& reference,
 using FaultHook = void (*)(const std::string&);
 struct Search {
     std::string candidate, mode, stage, fault, directory;
+    std::string adapter;
+    unsigned batch = 1;
     Sequence at = 0;
     unsigned max_runs = 200, budget_ms = 30000, timeout_ms = 5000;
     FaultHook hook = nullptr;
 };
-int shrink(std::istream& input, std::ostream& output, Engine& candidate, const Search& search);
+int shrink(std::istream& input, std::ostream& output, Engine* candidate, const Search& search);
 
 #ifdef __linux__
 inline constexpr std::string_view stages[] = {

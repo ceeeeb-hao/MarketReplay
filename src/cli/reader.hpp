@@ -64,6 +64,9 @@ struct Incompatible : std::runtime_error {
 };
 struct AdapterInfo {
     Json modes = nullptr;
+    // A bounded reduction trial must close cleanly even on a differing prefix.
+    std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::time_point::max();
+    std::function<void()> finish{};
 };
 ViewSource external_source(std::string executable, std::string path, std::string mode,
                            unsigned batch, unsigned timeout_ms, AdapterInfo* info = nullptr);

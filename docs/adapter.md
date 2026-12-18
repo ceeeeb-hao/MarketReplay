@@ -26,6 +26,8 @@ $mr feed --adapter "$peer" --input examples/fifo.jsonl --drop-at 2
 - `compare` accepts [full, trades and aggregate](compare.md). Use `--adapter`
   in place of `--candidate`. Exit codes are 0 for agreement, 1 for divergence,
   2 for invalid input and 3 for a runtime or protocol failure.
+- [`shrink`](shrink.md#reduce-an-external-comparison-on-linux) repeats a
+  single-mode failure on fresh peers and writes a reduced, replayable input.
 - `replay` uses full comparisons and maximum speed. Omit `--engine`. It emits
   the normal [results stream](jsonl.md) with a single final book.
 - `feed` verifies aggregate levels before computing updates. Both replay and
@@ -100,7 +102,7 @@ guarantee. The driver publishes results only after checking the response.
   queues. The driver accumulates partial reads and writes under a single
   per-exchange I/O deadline (`--timeout-ms` defaults to 5000, range 1–60000).
   A slow consumer blocks further batches. The deadline also bounds peer shutdown.
-- `explain` treats a broken connection as an invalid attempt. For
+- `explain` and `shrink` treat a broken connection as an invalid attempt. For
   `compare`, `replay` and `feed`, a disconnect during a batch triggers one
   fresh process. The driver negotiates again, reopens the original file and reapplies the
   confirmed prefix. Keep the input file unchanged. A rolling FNV-1a 64

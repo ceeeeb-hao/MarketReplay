@@ -1,7 +1,9 @@
 #pragma once
 
+#include "log.hpp"
 #include "reader.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <poll.h>
@@ -24,12 +26,18 @@ class Channel {
     int fd_;
     pid_t pid_;
     std::chrono::milliseconds timeout_;
+    Deadline deadline_;
+
+    [[noreturn]] void timeout() const {
+        if (deadline_ != Deadline::max()) throw TimedOut{};
+        throw std::runtime_error("adapter timeout");
+    }
 
     void ready(short events, Clock::time_point end) const {
         pollfd p{fd_, events, 0};
         for (;;) {
             auto left = std::chrono::ceil<std::chrono::milliseconds>(end - Clock::now());
-            if (left.count() <= 0) throw std::runtime_error("adapter timeout");
+            if (left.count() <= 0) timeout();
             auto rc = poll(&p, 1, static_cast<int>(left.count()));
             if (rc > 0) return;
             if (rc < 0 && errno != EINTR) throw std::runtime_error("adapter poll failed");
@@ -37,7 +45,8 @@ class Channel {
     }
 
   public:
-    Channel(const std::string& executable, unsigned timeout_ms) : timeout_(timeout_ms) {
+    Channel(const std::string& executable, unsigned timeout_ms, Deadline deadline)
+        : timeout_(timeout_ms), deadline_(deadline) {
         int pair[2];
         if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair))
             throw std::runtime_error("cannot open adapter channel");
@@ -73,7 +82,7 @@ class Channel {
 
     void finish() {
         shutdown(fd_, SHUT_WR);
-        auto end = Clock::now() + timeout_;
+        auto end = std::min(deadline_, Clock::now() + timeout_);
         char c;
         ready(POLLIN, end);
         if (recv(fd_, &c, 1, MSG_DONTWAIT) != 0)
@@ -83,7 +92,7 @@ class Channel {
             auto rc = waitpid(pid_, &status, WNOHANG);
             if (rc == pid_) break;
             if (rc < 0 && errno != EINTR) throw std::runtime_error("adapter wait failed");
-            if (Clock::now() >= end) throw std::runtime_error("adapter exit timeout");
+            if (Clock::now() >= end) timeout();
             usleep(1000);
         }
         pid_ = -1;
@@ -94,7 +103,7 @@ class Channel {
     Json exchange(const Json& request) const {
         auto line = request.dump() + '\n';
         if (line.size() > limit) throw std::runtime_error("adapter request too large");
-        auto end = Clock::now() + timeout_;
+        auto end = std::min(deadline_, Clock::now() + timeout_);
         for (std::size_t pos = 0; pos < line.size();) {
             ready(POLLOUT, end);
             auto n = send(fd_, line.data() + pos, line.size() - pos, MSG_NOSIGNAL | MSG_DONTWAIT);

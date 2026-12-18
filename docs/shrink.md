@@ -39,6 +39,66 @@ The regular CLI defaults to the indexed candidate and supports the same
 search if the built-in engines disagree. Only the teaching executable
 accepts deliberately faulty candidates or `--fault`.
 
+## Reduce an external comparison on Linux
+
+Use a trusted, resettable [protocol 1 adapter](adapter.md). Start with a
+single observation mode. Check repeatability with [explain](verification-report.md)
+if you need to inspect a drifting peer. The example below uses the separate
+[Python teaching fault](../examples/acceptance/fifo_bug.py). It moves a
+partially filled maker behind its peers. No Liquibook code is involved.
+
+```sh
+export PATH="$PWD/build/release:$PATH"
+export ADAPTER="$PWD/examples/acceptance/fifo_bug.py"
+python3 examples/noisy_fifo.py > build/noisy.jsonl
+marketreplay shrink --input build/noisy.jsonl --adapter "$ADAPTER" \
+  --mode trades --batch-size 1 --dir build/external-trades
+(
+  cd build/external-trades
+  marketreplay compare --adapter "$ADAPTER" --mode trades --input input.jsonl
+)
+```
+
+Successful reduction returns 0. Replaying the mismatch returns 1. Compare
+the JSON with `result.json`. Original command 804 should still show maker
+40 versus 30, taker 10, six lots at 100. Switch to `--mode full` with a
+fresh directory to locate the earlier queue difference. A trades-only
+adapter such as [Liquibook](../adapters/liquibook/README.md) cannot establish
+that queue difference. The requested mode must be available.
+
+Each trial uses a fresh process with a single deadline covering handshake,
+batch exchanges and shutdown. A differing prefix must also end with a clean
+peer exit. There is no transparent restart. Choose a batch size from 1 to 64
+and a timeout from 1 to 60000 ms. Batch size 1 stops at the exact command.
+The adapter option excludes `--candidate` and recovery options.
+
+- The original input runs three times and gets ten more checks if the first
+  run differs. At the first sign of drift the command stops. For identical
+  input, matching rows equal the deterministic reference by construction.
+  The first differing row is compared in full across repetitions.
+- Each deletion must preserve the first differing field and values, original
+  trigger and reference relationship. In trades and full modes the signature
+  also pins **both** reported trade arrays in order, including maker, taker,
+  ticks and lots. A full receipt can contain historical trades on a retry.
+  Aggregate mode provides no candidate trade identities.
+- A promising deletion needs a second identical observation. Both processes
+  count towards `--max-runs`. Failed trials, changed capabilities, timeouts
+  or inconsistent confirmations reject that deletion and limit the result
+  to `best_found`. Inspect `invalid_trials`, `timeouts` and `unstable_trials`.
+  Different valid signatures simply fail to preserve the target.
+- The initial checks, a final replay of the original, and a final replay of
+  the retained input are outside the search budget. Both final observations
+  must match their respective earlier runs. The adapter file must still hash
+  to the same SHA-256. The manifest records protocol, capabilities, batch
+  size and executable digest. Supply the executable explicitly as `ADAPTER`
+  when reproducing. Check its interpreter, libraries and configuration
+  separately. The manifest does not infer a third-party version.
+
+No directory is exported for `no_failure`, `incomparable` (missing capability
+or incompatible rules) or `unstable` during screening. These return 1.
+An invalid invocation or input returns 2. A failed mandatory run or failed
+final confirmation returns 3. Use a new directory on every invocation.
+
 ## Linux crash matrix
 
 ```sh

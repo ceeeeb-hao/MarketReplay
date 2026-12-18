@@ -38,6 +38,8 @@ constexpr auto usage =
     "[--max-runs N] [--budget-ms N] [--timeout-ms N]\n"
 #ifdef __linux__
     "marketreplay shrink --input FILE --dir NEW_DIR --crash-at N --stage NAME\n"
+    "marketreplay shrink --input FILE --dir NEW_DIR --adapter PATH [--mode MODE] "
+    "[--batch-size 1..64] [--max-runs N] [--budget-ms N] [--timeout-ms N]\n"
 #endif
     "marketreplay compare --input FILE [--reference reference] [--candidate indexed] "
     "[--mode full|trades|aggregate] [--output FILE]\n"
@@ -128,6 +130,7 @@ int run(int argc, char** argv) {
         if (search.directory.empty()) throw std::invalid_argument("missing --dir");
         search.max_runs = decimal<unsigned>(take("--max-runs", "200"), "max-runs");
         search.budget_ms = decimal<unsigned>(take("--budget-ms", "30000"), "budget-ms");
+        std::unique_ptr<marketreplay::Engine> candidate;
         search.candidate = "indexed";
 #ifdef __linux__
         if (options.contains("--stage") || options.contains("--crash-at")) {
@@ -136,16 +139,25 @@ int run(int argc, char** argv) {
                 throw std::invalid_argument("unknown recovery stage");
             search.at = decimal<marketreplay::Sequence>(take("--crash-at", ""), "crash-at");
             if (!search.at) throw std::invalid_argument("crash-at must be positive");
+        } else if (options.contains("--adapter")) {
+            search.adapter = take("--adapter", "");
+            search.candidate = "external";
+            search.mode = take("--mode", "full");
+            search.batch = decimal<unsigned>(take("--batch-size", "1"), "batch-size");
+            if (!search.batch || search.batch > 64 || search.timeout_ms > 60000)
+                throw std::invalid_argument("expected batch-size 1..64 and timeout-ms 1..60000");
         } else
 #endif
         {
             search.candidate = take("--candidate", "indexed");
             search.mode = take("--mode", "full");
+            candidate = make_candidate(search.candidate);
         }
-        auto candidate = make_candidate(search.candidate);
+        if (!search.at && search.mode != "full" && search.mode != "trades" && search.mode != "aggregate")
+            throw std::invalid_argument("expected --mode full|trades|aggregate");
         std::ifstream input(take("--input", ""), std::ios::binary);
         if (!input) throw std::invalid_argument("cannot open input");
-        status = shrink(input, output(), *candidate, search);
+        status = shrink(input, output(), candidate.get(), search);
     } else
 #ifdef __linux__
     if (action == "matrix") {
