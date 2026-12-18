@@ -59,6 +59,8 @@ if(MARKETREPLAY_BUILD_CLI)
             examples/acceptance/check.py DESTINATION share/marketreplay/examples/acceptance)
         install(FILES examples/acceptance/README.md examples/acceptance/expected.json
             DESTINATION share/marketreplay/examples/acceptance)
+        install(FILES scripts/repro.py DESTINATION share/marketreplay/scripts)
+        install(FILES docs/repro.md DESTINATION share/marketreplay/docs)
     endif()
     add_executable(marketreplay_bench bench/main.cpp)
     target_include_directories(marketreplay_bench PRIVATE src/cli)
@@ -114,6 +116,9 @@ if(BUILD_TESTING)
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/probe.py $<TARGET_FILE:marketreplay>
                 $<TARGET_FILE:marketreplay_demo>)
             set_tests_properties(probe.one_lot PROPERTIES TIMEOUT 60)
+            add_test(NAME repro.external COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/repro.py $<TARGET_FILE:marketreplay>)
+            set_tests_properties(repro.external PROPERTIES TIMEOUT 120)
             foreach(case IN ITEMS noisy budgets matrix recovery identity)
                 add_test(NAME search.${case} COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/search.py $<TARGET_FILE:marketreplay>

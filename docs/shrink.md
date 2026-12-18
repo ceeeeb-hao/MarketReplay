@@ -170,6 +170,10 @@ matrix-only `--fault stall --timeout-ms 100`.
 
 ## Sharing a case
 
+For external matching, [pack a verified reproduction](repro.md) to bind
+the rows below to the source positions and exact tools, optionally include
+a separate one-lot probe, and replay the case from a clean directory.
+
 | File | Contents |
 | --- | --- |
 | input.jsonl | Reduced commands with consecutive sequences and original header |

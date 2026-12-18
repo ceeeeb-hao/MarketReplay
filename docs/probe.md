@@ -57,6 +57,8 @@ To work from [a reduced case](shrink.md#reduce-an-external-comparison-on-linux),
 pass the reduced `input.jsonl` as input with the same trusted peer. Choose a
 different directory for the experiment. Keep the original sequence mapping
 from the reduction. The probe uses sequence numbers in the supplied file.
+To share a reduced failure and its synthetic continuation together,
+[pack the case](repro.md) with `--synthetic-probe`.
 
 ## Eligibility and limits
 

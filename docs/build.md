@@ -42,6 +42,8 @@ On Windows use the matching build directory, `--prefix build/install` and
 `build/install/bin/marketreplay.exe`. Keep your compiler runtime on PATH.
 
 Linux also installs a [standalone acceptance kit](../examples/acceptance/README.md).
+The [external reproduction tool](repro.md) installs alongside it at
+`share/marketreplay/scripts/repro.py`.
 The following check requires Python 3.8+, executable files and a local
 temporary filesystem. Run it even if you configured with `-DBUILD_TESTING=OFF`.
 
