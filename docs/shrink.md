@@ -66,6 +66,10 @@ fresh directory to locate the earlier queue difference. A trades-only
 adapter such as [Liquibook](../adapters/liquibook/README.md) cannot establish
 that queue difference. The requested mode must be available.
 
+If the reduced full-mode case ends at the three-command FIFO prefix, run
+the [one-lot experiment](probe.md) in a separate directory. Keep the reduced
+case and its original sequence mapping intact.
+
 Each trial uses a fresh process with a single deadline covering handshake,
 batch exchanges and shutdown. A differing prefix must also end with a clean
 peer exit. There is no transparent restart. Choose a batch size from 1 to 64

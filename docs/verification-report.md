@@ -2,6 +2,9 @@
 
 ## Run an explanation
 
+If a synthetic log ends with a queue change and fills still agree, the
+[one-lot probe](probe.md) can test a continuation in a separate copy.
+
 From the repository root after a [test build](build.md), try the normal
 candidate and then the deliberate FIFO fault. The second command returns 1.
 

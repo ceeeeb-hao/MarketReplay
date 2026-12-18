@@ -9,6 +9,9 @@
 
 namespace marketreplay::cli {
 using Json = nlohmann::json;
+struct Explain;
+int verification_report(Json& report, Engine* candidate, const Explain& cfg,
+                        bool capture_trades = false);
 
 struct InputError : std::invalid_argument {
     using std::invalid_argument::invalid_argument;
@@ -51,7 +54,7 @@ Json observe(Engine& engine, const Event& event, std::string_view mode);
 ViewSource engine_source(Engine& engine, std::string_view mode);
 Json compare_report(std::istream& input, Engine& reference, ViewSource next,
                     std::string_view name, std::string_view mode,
-                    std::chrono::steady_clock::time_point deadline);
+                    std::chrono::steady_clock::time_point deadline, Json* last_match = nullptr);
 int compare_views(std::istream& input, std::ostream& output, Engine& reference, ViewSource next,
                   std::string_view name, std::string_view mode,
                   std::chrono::steady_clock::time_point deadline);

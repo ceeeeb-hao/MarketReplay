@@ -94,7 +94,8 @@ int compare_views(std::istream& input, std::ostream& output, Engine& reference, 
 
 // Both commands consume the same evidence. Only compare serializes the v1 wire report.
 Json compare_report(std::istream& input, Engine& reference, ViewSource next,
-                    std::string_view candidate_name, std::string_view mode, Deadline deadline) {
+                    std::string_view candidate_name, std::string_view mode, Deadline deadline,
+                    Json* last_match) {
     auto checked = scope(mode, reference.visibility());
     LogReader reader(input);
     Json report{{"mode", mode}, {"scope", checked}, {"header", reader.header()},
@@ -122,6 +123,11 @@ Json compare_report(std::istream& input, Engine& reference, ViewSource next,
                 return report;
             }
             matched = event->seq;
+            // A one-lot experiment needs actual observations even when they agree.
+            if (last_match) {
+                (*last_match)["reference_view"] = std::move(expected);
+                (*last_match)["candidate_view"] = std::move(actual);
+            }
         }
         report["status"] = "match";
         report["commands"] = to_string(matched);

@@ -213,7 +213,7 @@ class Baseline {
 };
 
 void run_mode(const Explain& cfg, Engine* candidate, const std::string& mode,
-              const std::string& bytes, Json& report) {
+              const std::string& bytes, Json& report, bool capture_trades) {
     auto& result = report["modes"][mode];
     auto& completed = report["repetitions"]["completed"][mode];
     completed = "0";
@@ -262,12 +262,23 @@ void run_mode(const Explain& cfg, Engine* candidate, const std::string& mode,
                 }
                 return item;
             };
-            auto raw =
-                compare_report(stream, *reference, capture, cfg.candidate, mode, Deadline::max());
-#ifdef __linux__
-            if (!candidate) capabilities = info.modes;
-#endif
+            Json last_match;
+            const bool retain = capture_trades && mode == "trades" && attempt == 1;
+            auto raw = compare_report(stream, *reference, capture, cfg.candidate, mode,
+                                      Deadline::max(), retain ? &last_match : nullptr);
             bool diff = raw.at("status") == "divergence";
+#ifdef __linux__
+            if (!candidate) {
+                if (capture_trades && diff) info.finish();
+                capabilities = info.modes;
+            }
+#endif
+            if (retain && (diff || !last_match.is_null())) {
+                const auto& views = diff ? raw : last_match;
+                result["observed"] = {{"seq", raw.at(diff ? "seq" : "commands")},
+                                      {"reference", views.at("reference_view").at("trades")},
+                                      {"candidate", views.at("candidate_view").at("trades")}};
+            }
             const auto& end = raw.at(diff ? "seq" : "commands");
             auto last = decimal<Sequence>(end.get<std::string>(), "seq");
             through = attempt == 1 ? last : std::min(through, last);
@@ -382,16 +393,16 @@ void markdown(std::ostream& out, const Json& report) {
 
 } // namespace
 
-int explain(std::ostream& out, Engine* candidate, const Explain& cfg) {
-    Json report = {{"schema", "verification-draft-1"},
-                   {"kind", "observation"},
-                   {"modes", coverage(cfg)},
-                   {"input", {{"path", cfg.path}}},
-                   {"evidence", {{"runs", Json::array()}}},
-                   {"repetitions",
-                    {{"initial_per_mode", to_string(cfg.repeat)},
-                     {"additional_on_difference", to_string(cfg.recheck)},
-                     {"completed", Json::object()}}}};
+int verification_report(Json& report, Engine* candidate, const Explain& cfg, bool capture_trades) {
+    report = {{"schema", "verification-draft-1"},
+              {"kind", "observation"},
+              {"modes", coverage(cfg)},
+              {"input", {{"path", cfg.path}}},
+              {"evidence", {{"runs", Json::array()}}},
+              {"repetitions",
+               {{"initial_per_mode", to_string(cfg.repeat)},
+                {"additional_on_difference", to_string(cfg.recheck)},
+                {"completed", Json::object()}}}};
     auto& setup = report["setup"];
     setup = {{"version", MARKETREPLAY_VERSION},
              {"compiler", MR_COMPILER},
@@ -437,7 +448,7 @@ int explain(std::ostream& out, Engine* candidate, const Explain& cfg) {
                 if (!report.at("modes").contains(mode) ||
                     report.at("modes").at(mode).at("required") != required)
                     continue;
-                run_mode(cfg, candidate, mode, bytes, report);
+                run_mode(cfg, candidate, mode, bytes, report, capture_trades);
             }
         summarize(report);
         const auto& status = report.at("summary").at("status");
@@ -456,6 +467,12 @@ int explain(std::ostream& out, Engine* candidate, const Explain& cfg) {
                              {"first_fill_difference", nullptr},
                              {"unknown", Json::array({"all_modes"})}};
     }
+    return code;
+}
+
+int explain(std::ostream& out, Engine* candidate, const Explain& cfg) {
+    Json report;
+    int code = verification_report(report, candidate, cfg);
     if (cfg.format == "markdown")
         markdown(out, report);
     else

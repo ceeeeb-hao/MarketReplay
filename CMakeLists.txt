@@ -22,7 +22,7 @@ option(MARKETREPLAY_BUILD_CLI "Build the JSONL command line tool" ON)
 if(MARKETREPLAY_BUILD_CLI)
     find_package(nlohmann_json 3.11 QUIET)
     add_library(replay_cli STATIC src/cli/log.cpp src/cli/compare.cpp src/cli/shrink.cpp
-        src/cli/feed.cpp src/cli/explain.cpp src/cli/digest.cpp)
+        src/cli/feed.cpp src/cli/explain.cpp src/cli/digest.cpp src/cli/probe.cpp)
     target_compile_definitions(replay_cli PRIVATE MARKETREPLAY_VERSION="${PROJECT_VERSION}"
         MR_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
         MR_LEVEL_CACHE=$<BOOL:${MARKETREPLAY_CACHE_LEVEL}>)
@@ -110,6 +110,10 @@ if(BUILD_TESTING)
             add_test(NAME search.external COMMAND ${Python3_EXECUTABLE} -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/external_shrink.py $<TARGET_FILE:marketreplay>)
             set_tests_properties(search.external PROPERTIES TIMEOUT 120)
+            add_test(NAME probe.one_lot COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/probe.py $<TARGET_FILE:marketreplay>
+                $<TARGET_FILE:marketreplay_demo>)
+            set_tests_properties(probe.one_lot PROPERTIES TIMEOUT 60)
             foreach(case IN ITEMS noisy budgets matrix recovery identity)
                 add_test(NAME search.${case} COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/search.py $<TARGET_FILE:marketreplay>

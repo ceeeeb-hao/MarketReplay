@@ -93,7 +93,7 @@ from the same prefix, never consecutive steps.
 | Original 4, buy 6 | 40 → 10, 6 @ 100 | 30 → 10, 6 @ 100 | Trades reveal the wrong maker. Both books still show 8 lots in aggregate. |
 | Hypothetical 4, buy 1 | 40 → 50, 1 @ 100 | 30 → 50, 1 @ 100 | Predicted from the two queues. Both would show 13 lots. |
 
-The one-lot probe is a prediction for a separate experiment with a fresh
-order ID (50) and command ID (105). It is absent from both recorded inputs
-and their expected rows. The prefix alone provides no evidence of a wrong
-fill to a trades-only observer.
+Run the [one-lot probe](../../docs/probe.md) to test the last prediction
+in a separate experiment with a fresh order ID (50) and command ID (105).
+It is absent from both recorded inputs and their expected rows. The prefix
+alone provides no evidence of a wrong fill to a trades-only observer.

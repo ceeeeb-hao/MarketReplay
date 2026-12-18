@@ -198,7 +198,7 @@ ViewSource external_source(std::string executable, std::string path, std::string
         throw std::invalid_argument("timeout-ms must be in 1..60000");
     auto adapter = std::make_shared<Adapter>(std::move(executable), std::move(path),
                                              std::move(mode), batch, timeout_ms, info);
-    if (info && info->deadline != Deadline::max())
+    if (info)
         info->finish = [adapter] { adapter->finish(); };
     return [adapter](LogReader& reader) { return adapter->next(reader); };
 }

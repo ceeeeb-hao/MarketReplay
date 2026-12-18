@@ -46,6 +46,11 @@ constexpr auto usage =
     "marketreplay explain --input FILE [--candidate indexed] [--required full,trades] "
     "[--optional aggregate|none] [--repeat N] [--recheck N] [--format json|markdown] "
     "[--output FILE]\n"
+    "marketreplay probe --input FILE --source synthetic|historical --dir NEW_DIR "
+    "[--candidate indexed] [--repeat N] [--recheck N]\n"
+#ifdef __linux__
+    "Linux: probe also accepts --adapter PATH [--timeout-ms N] at batch size 1\n"
+#endif
     "marketreplay replay --input FILE [--engine reference] [--speed max|N] [--output FILE]\n"
     "marketreplay generate --scenario fifo|sweep|cancel|retry [--seed N] [--rounds N] [--output "
     "FILE]\n";
@@ -189,14 +194,19 @@ int run(int argc, char** argv) {
         if (!input) throw std::invalid_argument("cannot open input");
         auto next = adapter("aggregate", source);
         feed(input, output(), drop, std::move(next));
-    } else if (action == "explain") {
+    } else if (action == "explain" || action == "probe") {
         Explain cfg;
         cfg.path = take("--input", "");
         if (cfg.path.empty()) throw std::invalid_argument("missing --input");
         cfg.executable = argv[0];
-        cfg.required = take("--required", "full,trades");
-        cfg.optional = take("--optional", "");
-        cfg.format = take("--format", "json");
+        if (action == "explain") {
+            cfg.required = take("--required", "full,trades");
+            cfg.optional = take("--optional", "");
+            cfg.format = take("--format", "json");
+        } else {
+            cfg.required = "trades";
+            cfg.format = "json";
+        }
         cfg.repeat = decimal<unsigned>(take("--repeat", "3"), "repeat");
         cfg.recheck = decimal<unsigned>(take("--recheck", "10"), "recheck");
         std::unique_ptr<marketreplay::Engine> candidate;
@@ -212,7 +222,17 @@ int run(int argc, char** argv) {
             cfg.candidate = take("--candidate", "indexed");
             candidate = make_candidate(cfg.candidate);
         }
-        status = explain(output(), candidate.get(), cfg);
+        if (action == "probe") {
+            auto directory = take("--dir", "");
+            auto source = take("--source", "");
+            if (directory.empty()) throw std::invalid_argument("missing --dir");
+            if (source != "synthetic" && source != "historical")
+                throw std::invalid_argument("expected --source synthetic|historical");
+            if (cfg.batch != 1) throw std::invalid_argument("probe requires batch-size 1");
+            status = probe(output(), candidate.get(), cfg, directory, source);
+        } else {
+            status = explain(output(), candidate.get(), cfg);
+        }
     } else if (action == "compare") {
         if (take("--reference", "reference") != "reference")
             throw std::invalid_argument("unknown reference engine");
@@ -295,13 +315,13 @@ int main(int argc, char** argv) {
         }
         return std::cout ? 0 : 1;
     }
-    if (action != "compare" && action != "explain" && action != "matrix" && action != "shrink" &&
-        action != "feed" && action != "replay" && action != "generate" && action != "verify-recovery" &&
-        action != "inspect-recovery") {
+    if (action != "compare" && action != "explain" && action != "probe" && action != "matrix" &&
+        action != "shrink" && action != "feed" && action != "replay" && action != "generate" &&
+        action != "verify-recovery" && action != "inspect-recovery") {
         std::cerr << usage;
         return 2;
     }
-    const bool comparing = action == "compare" || action == "explain" ||
+    const bool comparing = action == "compare" || action == "explain" || action == "probe" ||
                            action == "matrix" || action == "shrink";
     try {
         std::cout.exceptions(std::ios::failbit | std::ios::badbit);

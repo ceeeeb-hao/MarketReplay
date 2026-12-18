@@ -38,6 +38,8 @@ struct Explain {
     unsigned repeat = 3, recheck = 10;
 };
 int explain(std::ostream& out, Engine* candidate, const Explain& options);
+int probe(std::ostream& out, Engine* candidate, Explain options,
+          const std::string& directory, const std::string& source);
 struct TimedOut : std::runtime_error { TimedOut() : std::runtime_error("trial timed out") {} };
 int compare(std::istream& input, std::ostream& output, Engine& reference,
             Engine& candidate, std::string_view candidate_name, std::string_view mode,
