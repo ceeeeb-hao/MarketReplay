@@ -25,22 +25,41 @@ using namespace marketreplay::cli;
 constexpr auto usage =
     "MarketReplay " MARKETREPLAY_VERSION " | offline matching engine verification\n"
     "marketreplay --help | --version [--json]\n"
+    "marketreplay fuzz --dir NEW_DIR [--seed N] [--scenarios N] [--max-events N] "
+    "[--profile limit|retry] [--mode full|trades] [--candidate indexed] [--shrink]\n"
     "marketreplay feed --input FILE [--drop-at N] [--output FILE]\n"
 #ifdef __linux__
-    "Linux: compare, replay (max speed) and feed also accept --adapter PATH "
+    "Linux: compare, explain, replay (max speed) and feed also accept --adapter PATH "
     "[--batch-size 1..64] [--timeout-ms N] instead of a built-in engine\n"
     "marketreplay matrix --input FILE [--at all|N,...] [--stages all|NAME,...] "
     "[--seed N] [--repeat N] [--timeout-ms N]\n"
     "marketreplay verify-recovery --input FILE --crash-at N --stage NAME [--dir NEW_DIR]\n"
     "marketreplay inspect-recovery --dir DIR\n"
+    "marketreplay explain-recovery --input FILE --dir NEW_DIR --crash-at N --stage NAME\n"
+    "marketreplay explain-recovery --input FILE --dir NEW_DIR --adapter PATH "
+    "[--mode full|trades] [--timeout-ms N]\n"
 #endif
     "marketreplay shrink --input FILE --dir NEW_DIR [--candidate NAME] [--mode MODE] "
     "[--max-runs N] [--budget-ms N] [--timeout-ms N]\n"
 #ifdef __linux__
     "marketreplay shrink --input FILE --dir NEW_DIR --crash-at N --stage NAME\n"
+    "marketreplay shrink --input FILE --dir NEW_DIR --adapter PATH [--mode MODE] "
+    "[--batch-size 1..64] [--max-runs N] [--budget-ms N] [--timeout-ms N]\n"
 #endif
     "marketreplay compare --input FILE [--reference reference] [--candidate indexed] "
     "[--mode full|trades|aggregate] [--output FILE]\n"
+    "marketreplay explain --input FILE [--candidate indexed] [--required full,trades] "
+    "[--optional aggregate|none] [--repeat N] [--recheck N] [--format json|markdown] "
+    "[--output FILE]\n"
+    "marketreplay probe --input FILE --source synthetic|historical --dir NEW_DIR "
+    "[--candidate indexed] [--repeat N] [--recheck N]\n"
+#ifdef __linux__
+    "Linux: probe also accepts --adapter PATH [--timeout-ms N] at batch size 1\n"
+    "Linux: fuzz accepts --adapter PATH [--timeout-ms N] instead of --candidate\n"
+    "marketreplay regress --input FILE --adapter CANDIDATE --baseline BASELINE "
+    "--mode full|trades|aggregate --dir NEW_DIR [--repeat N] [--recheck N] "
+    "[--batch-size 1..64] [--timeout-ms N]\n"
+#endif
     "marketreplay replay --input FILE [--engine reference] [--speed max|N] [--output FILE]\n"
     "marketreplay generate --scenario fifo|sweep|cancel|retry [--seed N] [--rounds N] [--output "
     "FILE]\n";
@@ -57,12 +76,20 @@ std::unique_ptr<marketreplay::Engine> make_candidate(const std::string& name) {
 int run(int argc, char** argv) {
     const std::string_view action = argv[1];
     std::map<std::string, std::string> options;
-    for (int i = 2; i < argc; i += 2) {
+    bool reduce = false;
+    for (int i = 2; i < argc;) {
+        if (action == "fuzz" && std::string_view(argv[i]) == "--shrink") {
+            if (reduce) throw std::invalid_argument("duplicate --shrink");
+            reduce = true;
+            ++i;
+            continue;
+        }
         if (i + 1 == argc || !std::string_view(argv[i]).starts_with("--") ||
             !*argv[i+1] || std::string_view(argv[i+1]).starts_with("--"))
             throw std::invalid_argument("expected --option value");
         if (!options.emplace(argv[i], argv[i+1]).second)
             throw std::invalid_argument("duplicate option: " + std::string(argv[i]));
+        i += 2;
     }
     // Consume recognized options so output() can reject leftovers before
     // creating a file, including flags meant for the other subcommand.
@@ -125,6 +152,7 @@ int run(int argc, char** argv) {
         if (search.directory.empty()) throw std::invalid_argument("missing --dir");
         search.max_runs = decimal<unsigned>(take("--max-runs", "200"), "max-runs");
         search.budget_ms = decimal<unsigned>(take("--budget-ms", "30000"), "budget-ms");
+        std::unique_ptr<marketreplay::Engine> candidate;
         search.candidate = "indexed";
 #ifdef __linux__
         if (options.contains("--stage") || options.contains("--crash-at")) {
@@ -133,16 +161,25 @@ int run(int argc, char** argv) {
                 throw std::invalid_argument("unknown recovery stage");
             search.at = decimal<marketreplay::Sequence>(take("--crash-at", ""), "crash-at");
             if (!search.at) throw std::invalid_argument("crash-at must be positive");
+        } else if (options.contains("--adapter")) {
+            search.adapter = take("--adapter", "");
+            search.candidate = "external";
+            search.mode = take("--mode", "full");
+            search.batch = decimal<unsigned>(take("--batch-size", "1"), "batch-size");
+            if (!search.batch || search.batch > 64 || search.timeout_ms > 60000)
+                throw std::invalid_argument("expected batch-size 1..64 and timeout-ms 1..60000");
         } else
 #endif
         {
             search.candidate = take("--candidate", "indexed");
             search.mode = take("--mode", "full");
+            candidate = make_candidate(search.candidate);
         }
-        auto candidate = make_candidate(search.candidate);
+        if (!search.at && search.mode != "full" && search.mode != "trades" && search.mode != "aggregate")
+            throw std::invalid_argument("expected --mode full|trades|aggregate");
         std::ifstream input(take("--input", ""), std::ios::binary);
         if (!input) throw std::invalid_argument("cannot open input");
-        status = shrink(input, output(), *candidate, search);
+        status = shrink(input, output(), candidate.get(), search);
     } else
 #ifdef __linux__
     if (action == "matrix") {
@@ -153,6 +190,48 @@ int run(int argc, char** argv) {
         std::ifstream input(take("--input", ""), std::ios::binary);
         if (!input) throw std::invalid_argument("cannot open input");
         status = matrix(input, output(), points, phases, repeat, seed, search);
+    } else if (action == "regress") {
+        Explain cfg;
+        cfg.path = take("--input", "");
+        cfg.adapter = take("--adapter", "");
+        cfg.candidate = "external";
+        cfg.required = take("--mode", "");
+        cfg.optional = "none";
+        cfg.format = "json";
+        cfg.batch = decimal<unsigned>(take("--batch-size", "1"), "batch-size");
+        cfg.timeout_ms = decimal<unsigned>(take("--timeout-ms", "5000"), "timeout-ms");
+        cfg.repeat = decimal<unsigned>(take("--repeat", "3"), "repeat");
+        cfg.recheck = decimal<unsigned>(take("--recheck", "10"), "recheck");
+        auto baseline = take("--baseline", "");
+        auto directory = take("--dir", "");
+        if (cfg.path.empty() || cfg.adapter.empty() || baseline.empty() || directory.empty())
+            throw std::invalid_argument("regress requires --input, --adapter, --baseline and --dir");
+        if (cfg.required != "full" && cfg.required != "trades" && cfg.required != "aggregate")
+            throw std::invalid_argument("expected --mode full|trades|aggregate");
+        status = regress(output(), cfg, baseline, directory);
+    } else if (action == "explain-recovery") {
+        Explain cfg;
+        cfg.path = take("--input", "");
+        auto dir = take("--dir", "");
+        if (cfg.path.empty() || dir.empty())
+            throw std::invalid_argument("expected --input and --dir");
+        marketreplay::Sequence at = 0;
+        std::string stage;
+        if (options.contains("--adapter")) {
+            cfg.adapter = take("--adapter", "");
+            cfg.required = take("--mode", "full");
+            cfg.timeout_ms = decimal<unsigned>(take("--timeout-ms", "5000"), "timeout-ms");
+            if (cfg.required != "full" && cfg.required != "trades")
+                throw std::invalid_argument("expected --mode full|trades");
+            if (!cfg.timeout_ms || cfg.timeout_ms > 60000)
+                throw std::invalid_argument("expected timeout-ms 1..60000");
+        } else {
+            at = decimal<marketreplay::Sequence>(take("--crash-at", ""), "crash-at");
+            stage = take("--stage", "");
+            if (!at || std::find(std::begin(stages), std::end(stages), stage) == std::end(stages))
+                throw std::invalid_argument("expected a positive crash position and valid stage");
+        }
+        status = explain_recovery(output(), cfg, dir, at, stage);
     } else if (action == "verify-recovery") {
         auto source = take("--input", "");
         auto dir = take("--dir", "");
@@ -174,6 +253,71 @@ int run(int argc, char** argv) {
         if (!input) throw std::invalid_argument("cannot open input");
         auto next = adapter("aggregate", source);
         feed(input, output(), drop, std::move(next));
+    } else if (action == "fuzz") {
+        Campaign campaign;
+        campaign.directory = take("--dir", "");
+        campaign.profile = take("--profile", "limit");
+        campaign.seed = decimal<std::uint64_t>(take("--seed", "42"), "seed");
+        campaign.scenarios = decimal<unsigned>(take("--scenarios", "10"), "scenarios");
+        campaign.max_events = decimal<unsigned>(take("--max-events", "32"), "max-events");
+        campaign.reduce = reduce;
+        Explain cfg;
+        cfg.required = take("--mode", "full");
+        cfg.optional = "none";
+        cfg.format = "json";
+        cfg.executable = argv[0];
+        std::unique_ptr<marketreplay::Engine> candidate;
+#ifdef __linux__
+        if (options.contains("--adapter")) {
+            cfg.adapter = take("--adapter", "");
+            cfg.timeout_ms = decimal<unsigned>(take("--timeout-ms", "5000"), "timeout-ms");
+            cfg.candidate = "external";
+        } else
+#endif
+        {
+            cfg.candidate = take("--candidate", "indexed");
+            candidate = make_candidate(cfg.candidate);
+        }
+        status = fuzz(output(), candidate.get(), cfg, campaign);
+    } else if (action == "explain" || action == "probe") {
+        Explain cfg;
+        cfg.path = take("--input", "");
+        if (cfg.path.empty()) throw std::invalid_argument("missing --input");
+        cfg.executable = argv[0];
+        if (action == "explain") {
+            cfg.required = take("--required", "full,trades");
+            cfg.optional = take("--optional", "");
+            cfg.format = take("--format", "json");
+        } else {
+            cfg.required = "trades";
+            cfg.format = "json";
+        }
+        cfg.repeat = decimal<unsigned>(take("--repeat", "3"), "repeat");
+        cfg.recheck = decimal<unsigned>(take("--recheck", "10"), "recheck");
+        std::unique_ptr<marketreplay::Engine> candidate;
+#ifdef __linux__
+        cfg.adapter = take("--adapter", "");
+        if (!cfg.adapter.empty()) {
+            cfg.batch = decimal<unsigned>(take("--batch-size", "1"), "batch-size");
+            cfg.timeout_ms = decimal<unsigned>(take("--timeout-ms", "5000"), "timeout-ms");
+            cfg.candidate = "external";
+        } else
+#endif
+        {
+            cfg.candidate = take("--candidate", "indexed");
+            candidate = make_candidate(cfg.candidate);
+        }
+        if (action == "probe") {
+            auto directory = take("--dir", "");
+            auto source = take("--source", "");
+            if (directory.empty()) throw std::invalid_argument("missing --dir");
+            if (source != "synthetic" && source != "historical")
+                throw std::invalid_argument("expected --source synthetic|historical");
+            if (cfg.batch != 1) throw std::invalid_argument("probe requires batch-size 1");
+            status = probe(output(), candidate.get(), cfg, directory, source);
+        } else {
+            status = explain(output(), candidate.get(), cfg);
+        }
     } else if (action == "compare") {
         if (take("--reference", "reference") != "reference")
             throw std::invalid_argument("unknown reference engine");
@@ -256,13 +400,18 @@ int main(int argc, char** argv) {
         }
         return std::cout ? 0 : 1;
     }
-    if (action != "compare" && action != "matrix" && action != "shrink" && action != "feed" &&
-        action != "replay" && action != "generate" && action != "verify-recovery" &&
-        action != "inspect-recovery") {
+    if (action != "compare" && action != "explain" && action != "probe" && action != "matrix" &&
+#ifdef __linux__
+        action != "regress" && action != "explain-recovery" &&
+#endif
+        action != "fuzz" && action != "shrink" && action != "feed" && action != "replay" && action != "generate" &&
+        action != "verify-recovery" && action != "inspect-recovery") {
         std::cerr << usage;
         return 2;
     }
-    const bool comparing = action == "compare" || action == "matrix" || action == "shrink";
+    const bool comparing = action == "compare" || action == "explain" || action == "probe" ||
+                           action == "matrix" || action == "shrink" || action == "regress" ||
+                           action == "fuzz" || action == "explain-recovery";
     try {
         std::cout.exceptions(std::ios::failbit | std::ios::badbit);
         return run(argc, argv);

@@ -1,5 +1,9 @@
 # Build and test
 
+The optional [Liquibook trade adapter](../adapters/liquibook/README.md)
+has a separate build and test target. The commands below build MarketReplay
+without it.
+
 Use CMake 3.20+ and a C++20 compiler. Linux CLI tests also require Python
 3.8+ and a linker supporting GNU `--wrap`. The CLI uses an installed nlohmann_json
 3.11+ CMake package or downloads the SHA-256-checked 3.11.3 header at configure
@@ -38,6 +42,8 @@ On Windows use the matching build directory, `--prefix build/install` and
 `build/install/bin/marketreplay.exe`. Keep your compiler runtime on PATH.
 
 Linux also installs a [standalone acceptance kit](../examples/acceptance/README.md).
+The [external reproduction tool](repro.md) installs alongside it at
+`share/marketreplay/scripts/repro.py`.
 The following check requires Python 3.8+, executable files and a local
 temporary filesystem. Run it even if you configured with `-DBUILD_TESTING=OFF`.
 
@@ -49,6 +55,31 @@ Expect `PASS` after the correct peer matches, the faulty peer produces
 the expected differences and the recovery harness verifies zero duplicate
 trades. Use [the compatibility guide](compatibility.md) for version discovery,
 exit codes and migration.
+
+## Optional Liquibook checks
+
+On Linux, start with the CLI build above and a trusted full clone of
+Liquibook. You also need Git, Bash, tar, realpath, a C++20 compiler and
+Python 3.8+. Use a fresh output directory on a filesystem that permits
+execution. The adapter uses the installed JSON package or the CLI build's
+fallback header. The main build and CI require no Liquibook download.
+
+```sh
+git clone https://github.com/enewhuis/liquibook.git build/liquibook-source
+bash scripts/check-liquibook.sh build/release build/liquibook-source build/integration
+```
+
+The [runner](../scripts/check-liquibook.sh) extracts pinned objects from
+the clone without checking out another revision. It tests the standalone
+[trades adapter](../adapters/liquibook/README.md) and verifies raw callbacks
+against [six hand-checked cases](../tests/matching/README.md). Open
+`build/integration/matching/summary.md` for the results. The Python fault
+is a separate column. Requiring full queues from the trades peer must
+produce an incomparable result. The runner also checks a one-lot
+continuation, runs 20 generated cases and compares the two historical
+[replace callbacks](liquibook-32.md). See `probe.json`, `random.json` and
+`replace.log` under the same directory. The temporary adapter is removed
+on exit. Use the standalone build if you need to keep the executable.
 
 ## Linux test profiles
 

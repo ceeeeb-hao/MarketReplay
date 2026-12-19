@@ -10,7 +10,7 @@ import platform
 import subprocess
 import sys
 
-from metrics import compare, describe
+from metrics import compare, describe, paired_tails, tails
 
 
 def plan(profile, rate, size):
@@ -36,6 +36,14 @@ def machine():
                   if s.startswith("model name")), platform.machine())
     return dict(cpu=model, kernel=platform.release(), arch=platform.machine(),
                 allowed_cpus=sorted(os.sched_getaffinity(0)), python=platform.python_version())
+
+
+def storage(path):
+    # Describe the trace filesystems without publishing host paths or serials.
+    device = path.stat().st_dev
+    key = f"{os.major(device)}:{os.minor(device)}"
+    block = Path("/sys/dev/block") / key
+    return dict(device=key, block=block.resolve().name if block.exists() else None)
 
 
 def build_info(build):
@@ -67,8 +75,12 @@ def experiment(args):
     if not (1 <= args.capacity <= 2_000_000 and 0 <= args.drain_ms <= 60000
             and 0 < args.timeout_us <= 3_600_000_000 and 3 <= args.pairs <= 100
             and 0 <= args.service_us <= 100000 and 0 <= args.sender_us <= 100000
+            and 1 <= args.delay_every <= 2_000_000
+            and (args.tail_us is None or 1 <= args.tail_us <= 3_600_000_000)
             and math.isfinite(args.impact_pct) and args.impact_pct > 0):
         raise ValueError("invalid capacity, budget, delay, pair count or impact threshold")
+    if args.delay_every > 1 and not (args.sender_us or args.service_us):
+        raise ValueError("--delay-every requires --sender-us or --service-us")
     cpus = [None, None]
     if args.cpus:
         cpus = [int(s) for s in args.cpus.split(",")]
@@ -83,6 +95,8 @@ def experiment(args):
     if len(sizes) != 1:
         raise ValueError("inconsistent log length")
     size = sizes.pop()
+    if args.delay_every > size:
+        raise ValueError("delay interval exceeds log length")
     config = dict(phases=plan(args.profile, args.rate, size), capacity=args.capacity,
                   drain_ms=args.drain_ms, sender_cpu=cpus[0], engine_cpu=cpus[1])
     info = {label: build_info(build) for label, build in builds.items()}
@@ -91,7 +105,10 @@ def experiment(args):
     manifest = dict(schema=1, machine=machine(), input_sha256=fingerprint, builds=info,
                     config=config, timeout_us=args.timeout_us, impact_pct=args.impact_pct,
                     pairs=args.pairs if args.candidate else 0, service_us=args.service_us,
-                    sender_us=args.sender_us, warmup="one complete pass, then fresh engine")
+                    sender_us=args.sender_us, delay_every=args.delay_every, tail_us=args.tail_us,
+                    workload=dict(clients=1, workers=1, admission_batch=1, storage="volatile",
+                                  input_fs=storage(path), output_fs=storage(out)),
+                    preflight=["full", "aggregate"], warmup="one complete pass, then fresh engine")
     save(out / "manifest.json", manifest)
     index = 0
     contract = None
@@ -101,7 +118,8 @@ def experiment(args):
         # Delay only the measured side. A/A controls never include an injection.
         inject = label == "B" or phase == "single"
         settings = dict(config, service_us=args.service_us if inject else 0,
-                        sender_us=args.sender_us if inject else 0)
+                        sender_us=args.sender_us if inject else 0,
+                        delay_every=args.delay_every if inject else 1)
         if digest(path) != fingerprint:
             raise ValueError("input changed")
         binary = builds[label] / "marketreplay_load"
@@ -110,6 +128,8 @@ def experiment(args):
         raw = subprocess.check_output([binary, path, json.dumps(settings)], timeout=3750)
         header, csv = raw.split(b"\n", 1)
         meta = json.loads(header)
+        if meta.get("delay_every", 1) != settings["delay_every"]:
+            raise ValueError("load binary does not support requested delay interval")
         identity = tuple(meta[k] for k in ("rules", "ack", "clock", "warmup_commands", "duration_ns"))
         if contract is not None and contract != identity:
             raise ValueError("incompatible measurement contracts")
@@ -120,6 +140,9 @@ def experiment(args):
             samples.write(csv)
         rows = [tuple(map(int, line.split(b","))) for line in csv.splitlines()]
         report = describe(rows, meta, config, args.timeout_us)
+        if args.tail_us is not None:
+            report["tail_us"] = args.tail_us
+            report["tails"] = tails(rows, args.capacity, args.tail_us * 1000)
         record = dict(index=index, label=label, phase=phase, pair=pair, raw=name,
                       meta=meta, **report)
         index += 1
@@ -135,6 +158,8 @@ def experiment(args):
             runs = {key: trial(key, "paired", i) for key in ("AB" if i % 2 == 0 else "BA")}
             pairs.append((runs["A"], runs["B"]))
         summary = compare(controls, pairs, args.impact_pct)
+        if args.tail_us is not None:
+            summary.update(tail_us=args.tail_us, tails=paired_tails(controls, pairs))
     else:
         summary = trial("A", "single", 0)
     if digest(path) != fingerprint:
@@ -159,6 +184,10 @@ def main():
     parser.add_argument("--timeout-us", type=int, default=1000, help="planned arrival to ack budget")
     parser.add_argument("--service-us", type=int, default=0, help="inject extra service time")
     parser.add_argument("--sender-us", type=int, default=0, help="inject minimum send spacing")
+    parser.add_argument("--delay-every", type=int, default=1,
+                        help="apply selected delays only at multiples of this sequence interval")
+    parser.add_argument("--tail-us", type=int,
+                        help="analyze consecutive delays at or above this threshold in microseconds")
     try:
         experiment(parser.parse_args())
     except (ValueError, OSError, subprocess.SubprocessError) as error:

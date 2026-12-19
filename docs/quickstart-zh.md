@@ -16,7 +16,7 @@ Windows 使用 LLVM-MinGW 时，将 clang++、mingw32-make、CMake 加入 PATH�
 
 ## 安装与独立验收
 
-使用 [v1.0.0 源码](https://github.com/ceeeeb-hao/MarketReplay/tree/v1.0.0) 和上面的构建目录，执行以下命令安装到项目下的本地目录。Windows 下请使用实际构建路径和 `marketreplay.exe`。
+使用当前源码和上面的构建目录，执行以下命令安装到项目下的本地目录。Windows 下请使用实际构建路径和 `marketreplay.exe`。新版验证命令需要使用 main 分支，历史标签 v1.0.0 保留原有功能。
 
 ```sh
 cmake --install build/release --prefix build/install

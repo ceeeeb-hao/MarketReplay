@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- [Explain](docs/verification-report.md) the first queue and fill differences
+  separately, report missing coverage and keep witnesses when replays disagree.
+- [Probe](docs/probe.md) a supported synthetic prefix with one extra lot
+  in a separate run. [Generate](docs/fuzz.md) seeded cases and check properties.
+- On Linux, [shrink external failures](docs/shrink.md), [verify a reproduction
+  bundle](docs/repro.md) and [check a baseline](docs/regress.md) for earlier differences.
+- Add an optional [Liquibook integration](docs/build.md#optional-liquibook-checks)
+  with six synthetic cases and a separate historical callback comparison.
+- On Linux, [separate retry receipts from new effects](docs/recovery-evidence.md)
+  and [locate periodic stalls](bench/load.md#locate-periodic-stalls).
+- Preserve the v1.0.0 log, rules and adapter versions. New reports are
+  documented separately from the [stable interfaces](docs/compatibility.md).
+
 ## 1.0.0 — 2026-12-16
 
 MarketReplay 1.0 establishes the [1.x CLI and file contracts](docs/compatibility.md).

@@ -16,7 +16,7 @@ def run(action, *args, path=fifo, peer=None, rc=0):
         cmd.extend(["--adapter", peer])
     p = subprocess.run(cmd, capture_output=True, timeout=12)
     assert p.returncode == rc, (cmd, p.returncode, p.stderr, p.stdout[:300])
-    return p.stderr if rc > 1 else p.stdout
+    return p.stderr if rc > 1 and action != "explain" else p.stdout
 
 
 def rows(data):
@@ -33,6 +33,9 @@ from pathlib import Path
 fault = {fault!r}
 marker = Path(__file__).with_suffix(".attempt")
 restarted = marker.exists()
+if fault == "alternating":
+    attempt = int(marker.read_text()) + 1 if restarted else 1
+    marker.write_text(str(attempt))
 if fault == "timeout":
     time.sleep(10)
     sys.exit(1)
@@ -46,6 +49,7 @@ with subprocess.Popen([{adapter!r}], stdin=subprocess.PIPE, stdout=subprocess.PI
             if fault == "reset": response["reset"] = False
             if fault == "durable": response["durable"] = True
             if fault == "mode": response["modes"] = ["trades"]
+            if fault == "only-depth": response["modes"] = ["aggregate"]
         else:
             items = response["items"]
             if fault == "wrong-seq": items[0]["seq"] = "0"
@@ -59,6 +63,8 @@ with subprocess.Popen([{adapter!r}], stdin=subprocess.PIPE, stdout=subprocess.PI
             if fault == "ack": response["type"] = "received"
             if fault == "drift" and restarted: items[0]["view"]["asks"] = []
             if fault == "reverse" and items[0]["seq"] == "3":
+                items[0]["view"]["asks"].reverse()
+            if fault == "alternating" and attempt % 2 == 0 and items[0]["seq"] == "3":
                 items[0]["view"]["asks"].reverse()
             if fault in ("disconnect", "drift", "always") and (not restarted or fault == "always"):
                 if items[-1]["seq"] == ("4" if len(items) == 2 else "2"):
@@ -127,6 +133,36 @@ with tempfile.TemporaryDirectory() as directory:
                 raise AssertionError(message)
         report = json.loads(run("compare", peer=proxy("reverse"), rc=1))
         assert report["seq"] == "3" and report["difference"]["field"] == "asks[0].order_id"
+    elif case == "explain":
+        def explain(fault, mode, rc, optional="none"):
+            return json.loads(run("explain", "--required", mode, "--optional", optional,
+                                  "--repeat", "3", "--recheck", "2", peer=proxy(fault), rc=rc))
+
+        stable = explain("reverse", "full", 1)
+        assert stable["summary"]["status"] == "divergence"
+        assert stable["repetitions"]["completed"]["full"] == "5"
+        changing = explain("alternating", "full", 1)
+        assert changing["summary"]["status"] == "unstable"
+        assert changing["summary"]["first_difference"] is None
+        drift = changing["modes"]["full"]["drift"]
+        assert drift["seq"] == "3" and drift["attempt"] == "2"
+        assert drift["first_view"]["asks"][0]["order_id"] == "40"
+        assert drift["other_view"]["asks"][0]["order_id"] == "30"
+        assert [r["through_seq"] for r in changing["evidence"]["runs"]] == ["4", "3", "4", "3", "4"]
+        for fault in ("missing-maker", "disconnect", "protocol"):
+            failed = explain(fault, "full", 3)
+            assert failed["summary"]["status"] == "invalid"
+            assert failed["repetitions"]["completed"]["full"] == "0"
+            assert failed["evidence"]["runs"][0]["exit_code"] == 3
+        limited = explain("only-depth", "aggregate", 0, "full,trades")
+        assert limited["summary"]["status"] == "match"
+        assert limited["repetitions"]["completed"] == {"aggregate": "3", "trades": "0", "full": "0"}
+        assert limited["modes"]["trades"]["status"] == "incomparable"
+        assert "maker_from_depth" in limited["summary"]["unknown"]
+        for fault in ("rules", "only-depth"):
+            missing = explain(fault, "full", 1)
+            assert missing["summary"]["status"] == "incomparable"
+            assert missing["repetitions"]["completed"]["full"] == "0"
     elif case == "depth":
         stream = rows(run("feed", "--drop-at", "2", peer=proxy("disconnect")))
         assert [(s["seq"], s["type"]) for s in stream] == [

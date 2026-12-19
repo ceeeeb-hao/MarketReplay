@@ -8,6 +8,11 @@ implements matching independently. Both support all three modes. Use the
 [installed verification exercise](../examples/acceptance/README.md) for a
 known difference and expected results.
 
+To check a third-party book, build the optional
+[Liquibook trade adapter](../adapters/liquibook/README.md) separately.
+It supports ordinary limit orders and live cancellations at batch size 1.
+Use `compare --mode trades` or `explain --required trades` with this peer.
+
 After [building](build.md), run these commands from the repository root.
 
 ```sh
@@ -21,6 +26,8 @@ $mr feed --adapter "$peer" --input examples/fifo.jsonl --drop-at 2
 - `compare` accepts [full, trades and aggregate](compare.md). Use `--adapter`
   in place of `--candidate`. Exit codes are 0 for agreement, 1 for divergence,
   2 for invalid input and 3 for a runtime or protocol failure.
+- [`shrink`](shrink.md#reduce-an-external-comparison-on-linux) repeats a
+  single-mode failure on fresh peers and writes a reduced, replayable input.
 - `replay` uses full comparisons and maximum speed. Omit `--engine`. It emits
   the normal [results stream](jsonl.md) with a single final book.
 - `feed` verifies aggregate levels before computing updates. Both replay and
@@ -51,8 +58,11 @@ The peer checks the header and starts from empty state before replying.
 {"type":"ready","protocol":"1","format":"1","rules":"0.2.0","reset":true,"durable":false,"modes":["full","trades","aggregate"]}
 ```
 
-List only supported modes. The requested mode must be present. The version,
-format, rules, reset and durability fields must match exactly. A new process
+List only supported modes. The requested mode must be present to send orders.
+An adapter can answer an unsupported request with its actual modes and exit
+before receiving any orders. [Explain](verification-report.md) can then
+report the missing capability. The version, format, rules, reset and durability
+fields must match exactly. A new process
 is the reset boundary. A failed handshake stops the run before any batch.
 
 ### 2. Apply in file order
@@ -92,8 +102,9 @@ guarantee. The driver publishes results only after checking the response.
   queues. The driver accumulates partial reads and writes under a single
   per-exchange I/O deadline (`--timeout-ms` defaults to 5000, range 1–60000).
   A slow consumer blocks further batches. The deadline also bounds peer shutdown.
-- On a broken connection during a batch, the driver starts one fresh process,
-  negotiates again, reopens the original file and silently reapplies the
+- `explain` and `shrink` treat a broken connection as an invalid attempt. For
+  `compare`, `replay` and `feed`, a disconnect during a batch triggers one
+  fresh process. The driver negotiates again, reopens the original file and reapplies the
   confirmed prefix. Keep the input file unchanged. A rolling FNV-1a 64
   fingerprint of the canonical input and output arrays checks for accidental
   drift. Rebuilding costs time proportional to the prefix and its serialized views.

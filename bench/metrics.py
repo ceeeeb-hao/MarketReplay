@@ -1,4 +1,5 @@
 """Statistics for one open-loop trace and matched pairs on the same host."""
+from collections import Counter
 from math import ceil
 from statistics import median
 
@@ -9,6 +10,12 @@ def distribution(values):
     return dict(n=n, p50=ordered[(n - 1) // 2] if n else None,
                 p99=ordered[n - 1 - n // 100] if n else None,
                 mean=round(sum(ordered) / n, 2) if n else None)
+
+
+def sender_extra(rows, i, capacity):
+    # The sender cannot enter until the plan, prior send and window permit it.
+    ready = max(rows[i][1], rows[i-1][2] if i else 0, rows[i-capacity][5] if i >= capacity else 0)
+    return rows[i][2] - ready
 
 
 def describe(rows, meta, config, timeout_us):
@@ -55,9 +62,7 @@ def describe(rows, meta, config, timeout_us):
 
     # Backpressure belongs to the outstanding window. Only count additional
     # sender delay once both a slot and the next planned command are ready.
-    sender = distribution(
-        r[2] - max(r[1], rows[i-1][2] if i else 0, rows[i-capacity][5] if i >= capacity else 0)
-        for i, r in enumerate(rows) if r[2] >= 0)
+    sender = distribution(sender_extra(rows, i, capacity) for i, r in enumerate(rows) if r[2] >= 0)
     phases = []
     offset = boundary = 0
     for p in config["phases"]:
@@ -75,6 +80,73 @@ def describe(rows, meta, config, timeout_us):
     return dict(counts=counts, elapsed_ns=elapsed, peak_outstanding=peak,
                 commands_s=1e9 * acked / elapsed, trades_s=1e9 * trades / elapsed,
                 latency_ns=latency(rows), sender_extra_ns=sender, phases=phases)
+
+
+def slow_episodes(values, threshold):
+    """Detect a dominant gap in measured episode starts, independent of injection settings."""
+    starts = []
+    observed = slow = 0
+    worst = None
+    previous_slow = False
+    for seq, value in enumerate(values, 1):
+        # The trace validator guarantees each stage has a contiguous observed prefix.
+        if value is None:
+            break
+        observed = seq
+        if value >= threshold:
+            slow += 1
+            if not previous_slow:
+                starts.append(seq)
+            if worst is None or value > worst["ns"]:
+                worst = dict(seq=seq, ns=value)
+        previous_slow = value >= threshold
+
+    result = dict(observed=observed, slow=slow, worst=worst, episodes=len(starts),
+                  first_starts=starts[:8], pattern=None)
+    if len(starts) < 4:
+        return result
+    # An unrelated spike splits a regular gap into two. Use a unique repeated
+    # mode to propose a period, then check the positions against the full run.
+    gaps = Counter(b - a for a, b in zip(starts, starts[1:])).most_common(2)
+    period, frequency = gaps[0]
+    if frequency < 2 or (len(gaps) == 2 and gaps[1][1] == frequency):
+        return result
+    # Both tests matter. A few regular spikes in one burst do not establish
+    # recurrence over the run, nor should many unrelated episodes qualify.
+    offset, hits = Counter((s - 1) % period for s in starts).most_common(1)[0]
+    slots = 1 + (observed - offset - 1) // period
+    if hits >= 4 and 3 * hits >= 2 * max(slots, len(starts)):
+        result["pattern"] = dict(period=period, offset=offset + 1, hits=hits, slots=slots)
+    return result
+
+
+def tails(rows, capacity, threshold):
+    sender = (sender_extra(rows, i, capacity) if r[2] >= 0 else None
+              for i, r in enumerate(rows))
+    result = {"sender_extra": slow_episodes(sender, threshold)}
+    for name, a, b in (("queue", 2, 3), ("service", 3, 4), ("ack_lag", 4, 5), ("end_to_end", 1, 5)):
+        values = (r[b] - r[a] if r[b] >= 0 else None for r in rows)
+        result[name] = slow_episodes(values, threshold)
+    return result
+
+
+def paired_tails(controls, pairs):
+    """Only highlight a recurring candidate pattern absent from all baseline runs."""
+    def patterns(run):
+        for stage, value in run["tails"].items():
+            p = value["pattern"]
+            if p:
+                yield stage, p["period"], p["offset"]
+
+    if any(run["counts"]["unfinished"] for pair in controls + pairs for run in pair):
+        return dict(status="incomplete", recurring=[])
+    baseline = {p for pair in controls for run in pair for p in patterns(run)}
+    baseline.update(p for a, _ in pairs for p in patterns(a))
+    counts = Counter(p for _, b in pairs for p in patterns(b))
+    recurring = [dict(stage=key[0], period=key[1], offset=key[2], runs=n)
+                 for key, n in sorted(counts.items())
+                 if key not in baseline and 3 * n >= 2 * len(pairs)]
+    return dict(status="complete", recurring=recurring)
 
 
 def compare(controls, pairs, floor):

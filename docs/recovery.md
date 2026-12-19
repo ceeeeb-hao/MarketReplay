@@ -6,6 +6,10 @@ request and checks the final state against uninterrupted execution. This is
 a local verification harness for synthetic inputs. It does not implement a
 production exchange, replication or power-loss testing.
 
+For a per-command timeline and a breakdown of historical fills versus
+new effects, see [Explain a recovery](recovery-evidence.md). The same
+tool can also record what remains unknown after an adapter timeout.
+
 ## Run an experiment
 
 Use a fresh directory for each run. Omit `--dir` to use temporary storage.

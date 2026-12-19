@@ -1,5 +1,9 @@
 # Comparing matching engines
 
+Use [explain](verification-report.md) to combine independent queue, fill
+and depth checks in one report. The single-mode command below retains
+the original JSON contract.
+
 Run from the repository root after following the [build instructions](build.md).
 
 ```sh

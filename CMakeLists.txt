@@ -22,13 +22,14 @@ option(MARKETREPLAY_BUILD_CLI "Build the JSONL command line tool" ON)
 if(MARKETREPLAY_BUILD_CLI)
     find_package(nlohmann_json 3.11 QUIET)
     add_library(replay_cli STATIC src/cli/log.cpp src/cli/compare.cpp src/cli/shrink.cpp
-        src/cli/feed.cpp)
+        src/cli/feed.cpp src/cli/explain.cpp src/cli/digest.cpp src/cli/probe.cpp src/cli/fuzz.cpp)
     target_compile_definitions(replay_cli PRIVATE MARKETREPLAY_VERSION="${PROJECT_VERSION}"
         MR_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
         MR_LEVEL_CACHE=$<BOOL:${MARKETREPLAY_CACHE_LEVEL}>)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(replay_cli PRIVATE src/recovery/codec.cpp src/recovery/journal.cpp
-            src/recovery/verify.cpp src/recovery/matrix.cpp src/cli/external.cpp)
+            src/recovery/verify.cpp src/recovery/explain.cpp src/recovery/matrix.cpp
+            src/cli/external.cpp src/cli/regress.cpp)
         add_executable(marketreplay_adapter examples/adapter.cpp)
         target_include_directories(marketreplay_adapter PRIVATE src/cli)
         target_link_libraries(marketreplay_adapter PRIVATE replay_cli)
@@ -59,6 +60,8 @@ if(MARKETREPLAY_BUILD_CLI)
             examples/acceptance/check.py DESTINATION share/marketreplay/examples/acceptance)
         install(FILES examples/acceptance/README.md examples/acceptance/expected.json
             DESTINATION share/marketreplay/examples/acceptance)
+        install(FILES scripts/repro.py DESTINATION share/marketreplay/scripts)
+        install(FILES docs/repro.md DESTINATION share/marketreplay/docs)
     endif()
     add_executable(marketreplay_bench bench/main.cpp)
     target_include_directories(marketreplay_bench PRIVATE src/cli)
@@ -95,18 +98,38 @@ if(BUILD_TESTING)
             add_test(NAME contract.python COMMAND ${Python3_EXECUTABLE} -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/python_peer.py $<TARGET_FILE:marketreplay>)
             set_tests_properties(contract.install contract.python PROPERTIES TIMEOUT 90)
-            foreach(case IN ITEMS schedule accounting overload regression)
+            foreach(case IN ITEMS schedule accounting overload regression periodic)
                 add_test(NAME load.${case} COMMAND ${Python3_EXECUTABLE} -B
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/load_test.py
                     $<TARGET_FILE_DIR:marketreplay_load> ${case})
                 set_tests_properties(load.${case} PROPERTIES TIMEOUT 60)
             endforeach()
-            foreach(case IN ITEMS equivalence handshake restart timeout frames depth)
+            foreach(case IN ITEMS equivalence handshake restart timeout frames depth explain)
                 add_test(NAME adapter.${case} COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/adapter.py $<TARGET_FILE:marketreplay>
                     $<TARGET_FILE:marketreplay_adapter> ${case})
                 set_tests_properties(adapter.${case} PROPERTIES TIMEOUT 45)
             endforeach()
+            add_test(NAME search.external COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/external_shrink.py $<TARGET_FILE:marketreplay>)
+            set_tests_properties(search.external PROPERTIES TIMEOUT 120)
+            add_test(NAME probe.one_lot COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/probe.py $<TARGET_FILE:marketreplay>
+                $<TARGET_FILE:marketreplay_demo>)
+            set_tests_properties(probe.one_lot PROPERTIES TIMEOUT 60)
+            add_test(NAME repro.external COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/repro.py $<TARGET_FILE:marketreplay>)
+            set_tests_properties(repro.external PROPERTIES TIMEOUT 120)
+            add_test(NAME regress.external COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/regress.py $<TARGET_FILE:marketreplay>)
+            set_tests_properties(regress.external PROPERTIES TIMEOUT 90)
+            add_test(NAME fuzz.properties COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz.py $<TARGET_FILE:marketreplay>
+                $<TARGET_FILE:marketreplay_demo>)
+            set_tests_properties(fuzz.properties PROPERTIES TIMEOUT 120)
+            add_test(NAME recovery.explain COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/recovery_explain.py $<TARGET_FILE:marketreplay>)
+            set_tests_properties(recovery.explain PROPERTIES TIMEOUT 60)
             foreach(case IN ITEMS noisy budgets matrix recovery identity)
                 add_test(NAME search.${case} COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/search.py $<TARGET_FILE:marketreplay>
@@ -137,6 +160,13 @@ if(BUILD_TESTING)
             target_compile_definitions(marketreplay_demo PRIVATE MARKETREPLAY_CACHE_LEVEL)
         endif()
         target_link_libraries(marketreplay_demo PRIVATE replay_cli)
+        add_executable(repeat_tests tests/repeat_tests.cpp)
+        target_include_directories(repeat_tests PRIVATE src/cli)
+        target_link_libraries(repeat_tests PRIVATE replay_cli)
+        add_test(NAME explain.repeat COMMAND repeat_tests ${CMAKE_CURRENT_SOURCE_DIR}/examples/fifo.jsonl)
+        add_test(NAME explain.report COMMAND ${CMAKE_COMMAND}
+            -Dcli=$<TARGET_FILE:marketreplay> -Ddemo=$<TARGET_FILE:marketreplay_demo>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/explain.cmake)
         add_test(NAME feed.gap COMMAND marketreplay feed
             --input ${CMAKE_CURRENT_SOURCE_DIR}/examples/fifo.jsonl --drop-at 2)
         set_tests_properties(feed.gap PROPERTIES PASS_REGULAR_EXPRESSION "\"seq\":\"3\",\"type\":\"snapshot\"")

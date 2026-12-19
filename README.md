@@ -8,13 +8,15 @@
 [![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-435979)](docs/build.md)
 [![MIT](https://img.shields.io/badge/license-MIT-087f73)](LICENSE)
 
-**Replay the same orders through two matching engines. Find the first decision that differs.**
+**MarketReplay · Matching Engine Verification**
+
+Replay the same orders through two engines. Find their first disagreement and reduce it to a regression test.
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [Connect an engine](#connect-an-engine) · [简体中文](README.zh-CN.md)
 
 </div>
 
-## Same price. Same volume. Wrong seller.
+## Same price. Same volume. Who gets the next fill?
 
 Sell order **#40** arrives first with 10 lots. **#30** joins at the same price with 8.
 A buyer takes 4. Both engines show **14 lots left**, but only one preserves time priority.
@@ -22,7 +24,11 @@ A buyer takes 4. Both engines show **14 lots left**, but only one preserves time
 | Engine | Sell queue, front first | Next fill |
 | --- | --- | --- |
 | Reference | **#40** × 6 → #30 × 8 | **#40** |
-| Faulty FIFO | **#30** × 8 → #40 × 6 | **#30** |
+| Teaching fault | **#30** × 8 → #40 × 6 | **#30** |
+
+Replay just those three commands. Both engines agree on the fills so far.
+Now [add one lot to a copy](docs/probe.md). The reference fills it from
+**#40**. The teaching engine picks **#30**. The original log stays intact.
 
 MarketReplay catches the queue change **before the next trade**. Give it a log
 with 1,000 unrelated commands mixed in and it still finds the first difference,
@@ -72,7 +78,7 @@ needs Python 3.8+ and a linker with GNU `--wrap` support.
 See [build instructions](docs/build.md) for Windows, dependencies and offline builds.
 
 ```sh
-git clone --branch v1.0.0 https://github.com/ceeeeb-hao/MarketReplay.git
+git clone --branch main https://github.com/ceeeeb-hao/MarketReplay.git
 cd MarketReplay
 cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release
 cmake --build build/release --parallel 4
@@ -80,7 +86,17 @@ cmake --build build/release --parallel 4
 ```
 
 Expect `"status": "match"` on all [four commands](examples/fifo.jsonl).
-Now try the deliberately broken candidate in the test executable.
+The following examples use **main**. The [v1.0.0 tag](https://github.com/ceeeeb-hao/MarketReplay/tree/v1.0.0)
+predates `explain` and `probe`. Run the one-lot experiment in a fresh directory.
+
+```sh
+./build/release/marketreplay_demo probe --source synthetic --candidate faulty-fifo \
+  --input tests/matching/fifo-prefix.jsonl --dir build/next-lot
+```
+
+Open `build/next-lot/summary.md`. The probe exits **0** with
+`distinguished` when the extra order reveals the difference. To gate a
+change on the original four commands, use the comparator instead.
 
 ```sh
 ./build/release/marketreplay_demo compare --candidate faulty-fifo --input examples/fifo.jsonl
@@ -112,15 +128,19 @@ the longer demo log, where the partial fill is command 603.
 | --- | --- |
 | [Replay a log](docs/jsonl.md) | Logical time, cancellations and retries under the [matching rules](docs/session.md) |
 | [Compare engines](docs/compare.md) | Expected and actual values, trade by trade or order by order |
-| [Shrink a failure](docs/shrink.md) | A replayable input and its original sequence numbers for built-in engines |
-| [Check crash recovery](docs/recovery.md) | Acknowledgements, snapshots and the write-ahead log |
+| [Explain a difference](docs/verification-report.md) | First queue change, first changed fill and stability across fresh runs |
+| [Shrink a failure](docs/shrink.md) | Surviving commands and original positions. [Pack and verify](docs/repro.md) an external case |
+| [Check a baseline](docs/regress.md) | Did the previous external build already disagree? |
+| [Generate cases](docs/fuzz.md) | Seeded order streams, matching properties and a replayable witness |
+| [Check crash recovery](docs/recovery-evidence.md) | Distinguish a cached fill in a retry response from a new execution |
 | [Connect a process](docs/adapter.md) | Responses from your engine and [market data snapshots and deltas](docs/adapter.md#market-data) |
-| [Test under load](bench/load.md) | Queue time, service time, tail latency and incomplete work |
+| [Test under load](bench/load.md#locate-periodic-stalls) | Recurring stalls by command position, sender lag and service time |
 
 The portable core models one instrument per session with integer ticks, lots
 and price-time priority. External adapters, crash tests and scheduled load
 tests run on Linux. Use synthetic orders and trusted executables offline.
-There is no live trading connection.
+External reduction, reproduction bundles and cross-version checks also
+require Linux. There is no live trading connection.
 
 ## Connect an engine
 
@@ -136,6 +156,19 @@ with the same four orders. It uses only the standard library.
 Expect a match. The [integration walkthrough](examples/acceptance/README.md)
 also shows how to introduce a queue bug and test recovery using an
 [installed CLI](docs/build.md#install-the-cli).
+
+### Try a real engine
+
+The [optional Liquibook checks](docs/build.md#optional-liquibook-checks)
+compare ordered fill callbacks with [six hand-checked cases](tests/matching/README.md).
+The adapter exposes trades only. Queue order remains unknown. The injected
+FIFO fault runs in a separate Python peer.
+
+In a [historical Liquibook case](docs/liquibook-32.md), an order for ten
+lots filled four, then shrank by two. The original callback reported
+**10 → 8**. The fix reported **6 → 4**. The experiment runs the same
+three actions against both upstream revisions and checks the callback
+arguments directly.
 
 ## Can the load test tell two slowdowns apart?
 

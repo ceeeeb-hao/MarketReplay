@@ -32,6 +32,21 @@ void generate(std::ostream& out, std::string_view scenario, std::uint64_t seed,
 // Return 0 for matching observations or 1 for a divergence. The CLI maps
 // input and runtime exceptions to separate exit codes.
 using Deadline = std::chrono::steady_clock::time_point;
+struct Explain {
+    std::string path, candidate, adapter, required, optional, format, executable;
+    unsigned batch = 1, timeout_ms = 5000;
+    unsigned repeat = 3, recheck = 10;
+};
+struct Campaign {
+    std::string directory, profile;
+    std::uint64_t seed = 42;
+    unsigned scenarios = 10, max_events = 32;
+    bool reduce = false;
+};
+int fuzz(std::ostream& out, Engine* candidate, Explain cfg, const Campaign& campaign);
+int explain(std::ostream& out, Engine* candidate, const Explain& options);
+int probe(std::ostream& out, Engine* candidate, Explain options,
+          const std::string& directory, const std::string& source);
 struct TimedOut : std::runtime_error { TimedOut() : std::runtime_error("trial timed out") {} };
 int compare(std::istream& input, std::ostream& output, Engine& reference,
             Engine& candidate, std::string_view candidate_name, std::string_view mode,
@@ -40,13 +55,21 @@ int compare(std::istream& input, std::ostream& output, Engine& reference,
 using FaultHook = void (*)(const std::string&);
 struct Search {
     std::string candidate, mode, stage, fault, directory;
+    std::string expected_report;
+    std::string adapter;
+    unsigned batch = 1;
     Sequence at = 0;
     unsigned max_runs = 200, budget_ms = 30000, timeout_ms = 5000;
     FaultHook hook = nullptr;
 };
-int shrink(std::istream& input, std::ostream& output, Engine& candidate, const Search& search);
+int shrink(std::istream& input, std::ostream& output, Engine* candidate, const Search& search);
 
 #ifdef __linux__
+int explain_recovery(std::ostream& out, const Explain& cfg, const std::string& directory,
+                     Sequence at, std::string_view stage);
+int regress(std::ostream& out, Explain cfg, const std::string& baseline,
+            const std::string& directory);
+
 inline constexpr std::string_view stages[] = {
     "before-write", "mid-frame", "after-sync", "after-apply",
     "after-ack", "snapshot-write", "before-rename", "after-rename"

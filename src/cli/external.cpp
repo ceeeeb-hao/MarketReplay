@@ -57,6 +57,7 @@ void validate_view(const Json& view, std::string_view mode) {
 class Adapter {
     std::string executable_, path_, mode_;
     unsigned batch_, timeout_;
+    AdapterInfo* info_;
     std::unique_ptr<Channel> channel_;
     std::deque<Observation> pending_;
     bool restarted_ = false;
@@ -65,15 +66,35 @@ class Adapter {
     std::uint64_t fingerprint_ = basis;
 
     void start(const Json& header) {
-        channel_ = std::make_unique<Channel>(executable_, timeout_);
+        channel_ = std::make_unique<Channel>(executable_, timeout_,
+                                              info_ ? info_->deadline : Deadline::max());
         auto ready = channel_->exchange(
             {{"type", "hello"}, {"protocol", "1"}, {"mode", mode_}, {"header", header}});
         const auto& modes = ready.at("modes");
         if (ready.at("type") != "ready" || ready.at("protocol") != "1" ||
-            ready.at("format") != header.at("format") || ready.at("rules") != header.at("rules") ||
-            ready.at("reset") != true || ready.at("durable") != false || !modes.is_array() ||
-            std::find(modes.begin(), modes.end(), mode_) == modes.end())
+            ready.at("reset") != true || ready.at("durable") != false || !modes.is_array())
             throw std::runtime_error("incompatible adapter capabilities");
+        const bool compatible = ready.at("format") == header.at("format") &&
+                                ready.at("rules") == header.at("rules");
+        const bool supported = std::find(modes.begin(), modes.end(), mode_) != modes.end();
+        if (!info_) {
+            if (!compatible || !supported)
+                throw std::runtime_error("incompatible adapter capabilities");
+            return;
+        }
+
+        // Explain and shrink negotiate coverage. A broken promise after negotiation
+        // is an error, even if the missing mode was originally optional.
+        if (modes.empty() || !ready.at("format").is_string() || !ready.at("rules").is_string() ||
+            !std::all_of(modes.begin(), modes.end(), [](const Json& m) { return m.is_string(); }))
+            throw std::runtime_error("invalid adapter handshake");
+        if (!info_->modes.is_null() &&
+            (!compatible || !std::is_permutation(modes.begin(), modes.end(),
+                                                  info_->modes.begin(), info_->modes.end())))
+            throw std::runtime_error("adapter capabilities or rules changed");
+        if (!compatible) throw Incompatible("adapter format or rules differ");
+        info_->modes = modes;
+        if (!supported) throw Incompatible("adapter does not offer " + mode_);
     }
 
     Batch read(LogReader& reader, Sequence limit) const {
@@ -89,7 +110,9 @@ class Adapter {
     Json send(const Batch& batch, std::uint64_t& fingerprint) {
         Json rows = Json::array();
         for (const auto& event : batch) rows.push_back(event.row);
-        auto reply = channel_->exchange({{"type", "batch"}, {"events", rows}});
+        auto reply = channel_->exchange({{"type", "batch"}, {"events", rows}}, [&] {
+            if (info_) info_->sent = batch.back().seq;
+        });
         auto& items = reply.at("items");
         if (reply.at("type") != "applied" || !items.is_array() || items.size() != batch.size())
             throw std::runtime_error("invalid adapter acknowledgement");
@@ -132,9 +155,13 @@ class Adapter {
 
   public:
     Adapter(std::string executable, std::string path, std::string mode, unsigned batch,
-            unsigned timeout)
+            unsigned timeout, AdapterInfo* info)
         : executable_(std::move(executable)), path_(std::move(path)), mode_(std::move(mode)),
-          batch_(batch), timeout_(timeout) {}
+          batch_(batch), timeout_(timeout), info_(info) {}
+
+    void finish() {
+        channel_->finish();
+    }
 
     std::optional<Observation> next(LogReader& reader) {
         if (pending_.empty()) {
@@ -150,6 +177,8 @@ class Adapter {
                     items = send(batch, fingerprint_);
                     break;
                 } catch (const Disconnected&) {
+                    // A repetition must observe one process, without hidden retries.
+                    if (info_) throw;
                     reconnect(reader.header());
                 }
             }
@@ -165,12 +194,14 @@ class Adapter {
 } // namespace
 
 ViewSource external_source(std::string executable, std::string path, std::string mode,
-                           unsigned batch, unsigned timeout_ms) {
+                           unsigned batch, unsigned timeout_ms, AdapterInfo* info) {
     if (!batch || batch > 64) throw std::invalid_argument("batch-size must be in 1..64");
     if (!timeout_ms || timeout_ms > 60000)
         throw std::invalid_argument("timeout-ms must be in 1..60000");
     auto adapter = std::make_shared<Adapter>(std::move(executable), std::move(path),
-                                             std::move(mode), batch, timeout_ms);
+                                             std::move(mode), batch, timeout_ms, info);
+    if (info)
+        info->finish = [adapter] { adapter->finish(); };
     return [adapter](LogReader& reader) { return adapter->next(reader); };
 }
 } // namespace marketreplay::cli
