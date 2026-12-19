@@ -64,6 +64,11 @@ void feed(std::istream& input, std::ostream& output, Sequence drop, ViewSource n
 void replay_views(std::istream& input, std::ostream& output, ViewSource next);
 
 #ifdef __linux__
+struct AdapterTimeout : std::runtime_error {
+    AdapterTimeout() : std::runtime_error("adapter timeout") {}
+};
+Json recovery_experiment(std::istream& input, const std::string& directory, Sequence at,
+                         std::string_view stage, void (*hook)(const std::string&), Json* evidence);
 struct Incompatible : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
@@ -72,6 +77,7 @@ struct AdapterInfo {
     // A bounded reduction trial must close cleanly even on a differing prefix.
     std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::time_point::max();
     std::function<void()> finish{};
+    Sequence sent = 0;
 };
 ViewSource external_source(std::string executable, std::string path, std::string mode,
                            unsigned batch, unsigned timeout_ms, AdapterInfo* info = nullptr);

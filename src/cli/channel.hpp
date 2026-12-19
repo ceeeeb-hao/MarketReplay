@@ -30,7 +30,7 @@ class Channel {
 
     [[noreturn]] void timeout() const {
         if (deadline_ != Deadline::max()) throw TimedOut{};
-        throw std::runtime_error("adapter timeout");
+        throw AdapterTimeout{};
     }
 
     void ready(short events, Clock::time_point end) const {
@@ -100,7 +100,7 @@ class Channel {
             throw std::runtime_error("unsuccessful adapter exit");
     }
 
-    Json exchange(const Json& request) const {
+    Json exchange(const Json& request, const std::function<void()>& sent = {}) const {
         auto line = request.dump() + '\n';
         if (line.size() > limit) throw std::runtime_error("adapter request too large");
         auto end = std::min(deadline_, Clock::now() + timeout_);
@@ -111,6 +111,8 @@ class Channel {
             if (n <= 0) throw Disconnected{};
             pos += n;
         }
+        // A complete socket write does not establish application or persistence.
+        if (sent) sent();
         line.clear();
         for (;;) {
             char buffer[16384];

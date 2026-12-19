@@ -48,7 +48,7 @@ void notify(int fd, char message) {
 // With one request in flight, the nth byte 'A' acknowledges exactly seq n.
 // At the selected boundary the child stops making progress until killed.
 Sequence interrupt_writer(const Path& dir, const Json& header, const std::vector<Request>& rows,
-                          Sequence at, std::string_view stage) {
+                          Sequence at, std::string_view stage, Json* evidence) {
     int channel[2];
     const auto parent = ::getpid();
     if (::pipe(channel) != 0) throw std::runtime_error("pipe failed");
@@ -65,11 +65,16 @@ Sequence interrupt_writer(const Path& dir, const Json& header, const std::vector
         try {
             Writer writer(dir, header);
             Hook stop = [&](std::string_view phase) {
+                // Only the selected command has a hook. Report completed boundaries
+                // before pausing, so the parent never infers them from a missing ACK.
+                if (evidence && phase == "after-sync") notify(channel[1], 'S');
+                if (evidence && phase == "after-apply") notify(channel[1], 'P');
                 if (phase != stage) return;
                 notify(channel[1], '!');
                 for (;;) ::pause();
             };
             for (const auto& row : rows) {
+                if (evidence && row.seq == at) notify(channel[1], 'D');
                 writer.deliver(row, row.seq == at ? stop : Hook{});
                 notify(channel[1], 'A');
                 if (row.seq == at) {
@@ -87,12 +92,20 @@ Sequence interrupt_writer(const Path& dir, const Json& header, const std::vector
 
     ::close(channel[1]);
     Sequence acknowledged = 0;
+    std::string observed;
     char marker = 0;
     for (;;) {
         auto n = ::read(channel[0], &marker, 1);
         if (n < 0 && errno == EINTR) continue;
-        if (n != 1 || marker != 'A') break;
-        ++acknowledged;
+        if (n != 1 || marker == '!') break;
+        if (marker == 'A') {
+            ++acknowledged;
+            if (evidence && acknowledged == at) observed += marker;
+        } else if (evidence && (marker == 'D' || marker == 'S' || marker == 'P')) {
+            observed += marker;
+        } else {
+            break;
+        }
     }
     ::close(channel[0]);
     const bool killed = ::kill(pid, SIGKILL) == 0;
@@ -103,6 +116,14 @@ Sequence interrupt_writer(const Path& dir, const Json& header, const std::vector
         WTERMSIG(status) != SIGKILL)
         throw std::runtime_error("writer failed before crash point, last ACK " +
                                  std::to_string(acknowledged));
+    if (evidence) {
+        require(!observed.empty() && std::string_view("DSPA").starts_with(observed),
+                "unexpected writer event order");
+        (*evidence)["before_crash"] = {{"submitted", true},
+                                        {"wal_synced", observed.size() >= 2},
+                                        {"applied", observed.size() >= 3},
+                                        {"ack_received", observed.size() == 4}};
+    }
     return acknowledged;
 }
 
@@ -124,15 +145,17 @@ void inspect_recovery(std::ostream& output, const std::string& directory) {
     output << recovery::describe(recovery::recover(directory)).dump(2) << '\n';
 }
 
-void verify_recovery(std::istream& input, std::ostream& output, std::string directory,
-                     Sequence at, std::string_view stage, FaultHook hook) {
+Json recovery_experiment(std::istream& input, const std::string& directory,
+                         Sequence at, std::string_view stage, FaultHook hook, Json* evidence) {
     if (std::find(std::begin(stages), std::end(stages), stage) == std::end(stages))
         throw std::invalid_argument("expected --stage before-write|mid-frame|after-sync|"
             "after-apply|after-ack|snapshot-write|before-rename|after-rename");
     LogReader reader(input);
     std::vector<Request> rows;
-    while (const auto event = reader.next())
+    while (const auto event = reader.next()) {
         rows.push_back({event->seq, event->id, event->command});
+        if (evidence && event->seq == at) (*evidence)["command"] = event->row;
+    }
     if (!at || at > rows.size()) throw std::invalid_argument("crash-at outside input");
 
     const Sequence durable = (stage == "before-write" || stage == "mid-frame") ? at - 1 : at;
@@ -150,7 +173,7 @@ void verify_recovery(std::istream& input, std::ostream& output, std::string dire
     }
 
     Sandbox dir(directory);
-    auto ack = interrupt_writer(dir.path, reader.header(), rows, at, stage);
+    auto ack = interrupt_writer(dir.path, reader.header(), rows, at, stage, evidence);
     if (hook) hook(dir.path.string());
     require(ack == (acked ? at : at - 1), "unexpected acknowledgement watermark");
 
@@ -167,6 +190,15 @@ void verify_recovery(std::istream& input, std::ostream& output, std::string dire
     require(recovered.cutoff == (stage == "after-rename" ? at : at / 2),
             "unexpected snapshot selected");
     Json report = recovery::describe(recovered);
+    if (evidence) {
+        const auto& before = evidence->at("before_crash");
+        require(before.at("wal_synced") == (recovered.watermark >= at) &&
+                    before.at("applied") == (stage == "after-apply" || acked) &&
+                    before.at("ack_received") == (ack >= at),
+                "writer events disagree with recovery");
+        (*evidence)["recovered_before_retry"] = recovered.watermark >= at;
+        (*evidence)["retry"] = nullptr;
+    }
     auto ids = trade_ids(prefix);
     std::size_t duplicates = 0;
     {
@@ -174,6 +206,15 @@ void verify_recovery(std::istream& input, std::ostream& output, std::string dire
         for (std::size_t i = ack; i < rows.size(); ++i) {
             const auto& r = rows[i];
             auto actual = resumed.deliver(r);
+            if (evidence && r.seq == at) {
+                // A transport retry can itself carry a business-level retry.
+                // Classify the WAL position separately from the cached command ID.
+                (*evidence)["retry"] = {
+                    {"position_already_recovered", evidence->at("recovered_before_retry")},
+                    {"receipt", result(evidence->at("command"), actual)},
+                    {"new_trades", trade_rows(actual.new_trades())},
+                    {"newly_cancelled", std::to_string(actual.newly_cancelled())}};
+            }
             if (r.seq <= durable) {
                 require(actual.replayed && actual.result == expected[i].result &&
                         actual.new_trades().empty() && actual.newly_cancelled() == 0,
@@ -194,10 +235,15 @@ void verify_recovery(std::istream& input, std::ostream& output, std::string dire
                 final.engine->levels(side) == reference->levels(side), "final queues mismatch");
     require(final.engine->active_ids() == reference->active_ids(), "final active IDs mismatch");
     require(!duplicates && ids == trade_ids(control->checkpoint()), "trade identity mismatch");
-    output << Json{{"status", "match"}, {"stage", stage}, {"crash_at", at},
-                   {"acknowledged", ack}, {"recovered", std::move(report)},
-                   {"retried", ack < at}, {"duplicate_deliveries", durable - ack},
-                   {"duplicate_trades", duplicates}, {"trades", ids.size()},
-                   {"final_watermark", final.watermark}}.dump(2) << '\n';
+    return Json{{"status", "match"}, {"stage", stage}, {"crash_at", at},
+                {"acknowledged", ack}, {"recovered", std::move(report)},
+                {"retried", ack < at}, {"duplicate_deliveries", durable - ack},
+                {"duplicate_trades", duplicates}, {"trades", ids.size()},
+                {"final_watermark", final.watermark}};
+}
+
+void verify_recovery(std::istream& input, std::ostream& output, std::string directory,
+                     Sequence at, std::string_view stage, FaultHook hook) {
+    output << recovery_experiment(input, directory, at, stage, hook, nullptr).dump(2) << '\n';
 }
 }  // namespace marketreplay::cli

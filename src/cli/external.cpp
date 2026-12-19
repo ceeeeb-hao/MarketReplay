@@ -110,7 +110,9 @@ class Adapter {
     Json send(const Batch& batch, std::uint64_t& fingerprint) {
         Json rows = Json::array();
         for (const auto& event : batch) rows.push_back(event.row);
-        auto reply = channel_->exchange({{"type", "batch"}, {"events", rows}});
+        auto reply = channel_->exchange({{"type", "batch"}, {"events", rows}}, [&] {
+            if (info_) info_->sent = batch.back().seq;
+        });
         auto& items = reply.at("items");
         if (reply.at("type") != "applied" || !items.is_array() || items.size() != batch.size())
             throw std::runtime_error("invalid adapter acknowledgement");

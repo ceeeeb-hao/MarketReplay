@@ -35,6 +35,9 @@ constexpr auto usage =
     "[--seed N] [--repeat N] [--timeout-ms N]\n"
     "marketreplay verify-recovery --input FILE --crash-at N --stage NAME [--dir NEW_DIR]\n"
     "marketreplay inspect-recovery --dir DIR\n"
+    "marketreplay explain-recovery --input FILE --dir NEW_DIR --crash-at N --stage NAME\n"
+    "marketreplay explain-recovery --input FILE --dir NEW_DIR --adapter PATH "
+    "[--mode full|trades] [--timeout-ms N]\n"
 #endif
     "marketreplay shrink --input FILE --dir NEW_DIR [--candidate NAME] [--mode MODE] "
     "[--max-runs N] [--budget-ms N] [--timeout-ms N]\n"
@@ -206,6 +209,29 @@ int run(int argc, char** argv) {
         if (cfg.required != "full" && cfg.required != "trades" && cfg.required != "aggregate")
             throw std::invalid_argument("expected --mode full|trades|aggregate");
         status = regress(output(), cfg, baseline, directory);
+    } else if (action == "explain-recovery") {
+        Explain cfg;
+        cfg.path = take("--input", "");
+        auto dir = take("--dir", "");
+        if (cfg.path.empty() || dir.empty())
+            throw std::invalid_argument("expected --input and --dir");
+        marketreplay::Sequence at = 0;
+        std::string stage;
+        if (options.contains("--adapter")) {
+            cfg.adapter = take("--adapter", "");
+            cfg.required = take("--mode", "full");
+            cfg.timeout_ms = decimal<unsigned>(take("--timeout-ms", "5000"), "timeout-ms");
+            if (cfg.required != "full" && cfg.required != "trades")
+                throw std::invalid_argument("expected --mode full|trades");
+            if (!cfg.timeout_ms || cfg.timeout_ms > 60000)
+                throw std::invalid_argument("expected timeout-ms 1..60000");
+        } else {
+            at = decimal<marketreplay::Sequence>(take("--crash-at", ""), "crash-at");
+            stage = take("--stage", "");
+            if (!at || std::find(std::begin(stages), std::end(stages), stage) == std::end(stages))
+                throw std::invalid_argument("expected a positive crash position and valid stage");
+        }
+        status = explain_recovery(output(), cfg, dir, at, stage);
     } else if (action == "verify-recovery") {
         auto source = take("--input", "");
         auto dir = take("--dir", "");
@@ -376,7 +402,7 @@ int main(int argc, char** argv) {
     }
     if (action != "compare" && action != "explain" && action != "probe" && action != "matrix" &&
 #ifdef __linux__
-        action != "regress" &&
+        action != "regress" && action != "explain-recovery" &&
 #endif
         action != "fuzz" && action != "shrink" && action != "feed" && action != "replay" && action != "generate" &&
         action != "verify-recovery" && action != "inspect-recovery") {
@@ -385,7 +411,7 @@ int main(int argc, char** argv) {
     }
     const bool comparing = action == "compare" || action == "explain" || action == "probe" ||
                            action == "matrix" || action == "shrink" || action == "regress" ||
-                           action == "fuzz";
+                           action == "fuzz" || action == "explain-recovery";
     try {
         std::cout.exceptions(std::ios::failbit | std::ios::badbit);
         return run(argc, argv);

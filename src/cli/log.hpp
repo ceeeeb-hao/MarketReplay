@@ -65,6 +65,8 @@ struct Search {
 int shrink(std::istream& input, std::ostream& output, Engine* candidate, const Search& search);
 
 #ifdef __linux__
+int explain_recovery(std::ostream& out, const Explain& cfg, const std::string& directory,
+                     Sequence at, std::string_view stage);
 int regress(std::ostream& out, Explain cfg, const std::string& baseline,
             const std::string& directory);
 

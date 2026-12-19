@@ -28,7 +28,8 @@ if(MARKETREPLAY_BUILD_CLI)
         MR_LEVEL_CACHE=$<BOOL:${MARKETREPLAY_CACHE_LEVEL}>)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(replay_cli PRIVATE src/recovery/codec.cpp src/recovery/journal.cpp
-            src/recovery/verify.cpp src/recovery/matrix.cpp src/cli/external.cpp src/cli/regress.cpp)
+            src/recovery/verify.cpp src/recovery/explain.cpp src/recovery/matrix.cpp
+            src/cli/external.cpp src/cli/regress.cpp)
         add_executable(marketreplay_adapter examples/adapter.cpp)
         target_include_directories(marketreplay_adapter PRIVATE src/cli)
         target_link_libraries(marketreplay_adapter PRIVATE replay_cli)
@@ -126,6 +127,9 @@ if(BUILD_TESTING)
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz.py $<TARGET_FILE:marketreplay>
                 $<TARGET_FILE:marketreplay_demo>)
             set_tests_properties(fuzz.properties PROPERTIES TIMEOUT 120)
+            add_test(NAME recovery.explain COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/recovery_explain.py $<TARGET_FILE:marketreplay>)
+            set_tests_properties(recovery.explain PROPERTIES TIMEOUT 60)
             foreach(case IN ITEMS noisy budgets matrix recovery identity)
                 add_test(NAME search.${case} COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/search.py $<TARGET_FILE:marketreplay>
