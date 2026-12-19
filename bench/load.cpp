@@ -103,7 +103,7 @@ Ns schedule(const Json& phases, Sample* rows, std::size_t size) {
     return base;
 }
 
-void worker(const std::vector<Input>& input, Mapping& memory, const Json& config) {
+void worker(const std::vector<Input>& input, Mapping& memory, const Json& config, unsigned every) {
     pin(config.at("engine_cpu"));
     auto delay = number(config.at("service_us"), 100'000) * Ns{1000};
     auto& state = *memory.state;
@@ -122,7 +122,7 @@ void worker(const std::vector<Input>& input, Mapping& memory, const Json& config
         const auto& c = input[i];
         auto& s = memory.samples[i];
         s.start = now() - state.epoch;
-        if (delay) {
+        if (delay && (every == 1 || (i + 1) % every == 0)) {
             auto until = now() + delay;
             while (now() < until) {
             }
@@ -162,7 +162,8 @@ struct Child {
     }
 };
 
-void drive(Child& child, Mapping& memory, const Json& config, std::size_t size, Ns cutoff) {
+void drive(Child& child, Mapping& memory, const Json& config, std::size_t size, Ns cutoff,
+           unsigned every) {
     pin(config.at("sender_cpu"));
     auto capacity = number(config.at("capacity"), 2'000'000, 1);
     auto spacing = number(config.at("sender_us"), 100'000) * Ns{1000};
@@ -188,7 +189,9 @@ void drive(Child& child, Mapping& memory, const Json& config, std::size_t size, 
             if (entered > cutoff) break;
             memory.samples[sent++].entered = entered;
             state.admitted.store(sent, std::memory_order_release);
-            next_send = entered + spacing;
+            // 'sent' includes this admission. Space the next selected command
+            // from its predecessor while continuing to observe acknowledgements.
+            next_send = entered + (spacing && (every == 1 || (sent + 1) % every == 0) ? spacing : 0);
         }
         if (t >= check && child.pid > 0) {
             if (child.exited() && state.done.load(std::memory_order_acquire) != size)
@@ -214,6 +217,9 @@ void run(const char* path, const Json& config) {
         input.push_back({event->seq, event->id, event->command});
     }
     if (input.empty()) throw std::invalid_argument("empty load");
+    const unsigned every = config.contains("delay_every")
+                               ? number(config.at("delay_every"), input.size(), 1)
+                               : 1;
     Mapping memory(input.size());
     auto duration = schedule(config.at("phases"), memory.samples, input.size());
     auto cutoff = duration + number(config.at("drain_ms"), 60000) * Ns{1'000'000};
@@ -223,14 +229,14 @@ void run(const char* path, const Json& config) {
     if (!child.pid) {
         if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(2);
         try {
-            worker(input, memory, config);
+            worker(input, memory, config, every);
             _exit(0);
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';
             _exit(1);
         }
     }
-    drive(child, memory, config, input.size(), cutoff);
+    drive(child, memory, config, input.size(), cutoff, every);
     auto& state = *memory.state;
     Json meta{{"version", MR_VERSION},
               {"build", MR_BUILD},
@@ -238,6 +244,7 @@ void run(const char* path, const Json& config) {
               {"level_cache", bool(MR_LEVEL_CACHE)},
               {"rules", Session::rules_version},
               {"duration_ns", duration},
+              {"delay_every", every},
               {"cutoff_ns", cutoff},
               {"peak_rss_kib", state.peak_kib},
               {"scalar_new", state.calls},

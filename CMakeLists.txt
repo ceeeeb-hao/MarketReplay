@@ -98,7 +98,7 @@ if(BUILD_TESTING)
             add_test(NAME contract.python COMMAND ${Python3_EXECUTABLE} -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/python_peer.py $<TARGET_FILE:marketreplay>)
             set_tests_properties(contract.install contract.python PROPERTIES TIMEOUT 90)
-            foreach(case IN ITEMS schedule accounting overload regression)
+            foreach(case IN ITEMS schedule accounting overload regression periodic)
                 add_test(NAME load.${case} COMMAND ${Python3_EXECUTABLE} -B
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/load_test.py
                     $<TARGET_FILE_DIR:marketreplay_load> ${case})

@@ -122,6 +122,84 @@ Each fresh output directory holds `manifest.json` (CPU, affinity, flags,
 hashes and settings), `runs.jsonl` (per-trial summaries), compressed per-command
 CSV traces and `report.json`. Review build flags before publishing a manifest.
 
+## Locate periodic stalls
+
+Choose the slow threshold before looking at the traces. For example, run
+on two allowed physical cores and use the same generated input as above.
+
+```sh
+python3 -B bench/load.py --build build/release --candidate build/release \
+  --input build/load.jsonl --cpus 2,4 --rate 200000 --pairs 6 \
+  --tail-us 30 --service-us 120 --delay-every 100 --dir build/stalls
+```
+
+`--tail-us` enables analysis after collection. It is independent of the
+timeout budget and works without any injected delay. In a single run,
+inspect `tails.service.first_starts` in `report.json`. In paired runs,
+open `tails.recurring` there, then check the individual trials in
+`runs.jsonl` and their compressed CSVs. Each stage reports observed
+commands, slow commands, episode count, the first eight episode starts
+and its worst slow command with duration in nanoseconds. Sequence numbers
+start at one. An unobserved timestamp contributes no latency sample.
+
+- A slow episode starts when a measured duration reaches the threshold
+  after a faster command or at the start of the log. Consecutive slow
+  commands count as one episode. A service spike at command 100 can
+  produce queueing from 101 onwards. Check both stages before inferring
+  a cause. Sender analysis uses extra delay after a slot becomes available.
+- The detector proposes the unique most common gap between episode starts
+  if seen at least twice. It checks positions `offset + k × period`, with
+  `k ≥ 0` and `1 ≤ offset ≤ period`. At least four starts must align,
+  covering at least two thirds of all starts and two thirds of expected
+  positions in the observed prefix. The offset can precede the first hit.
+- A paired finding requires the same stage, period and offset in at least
+  two thirds of candidate trials and no such detection in any baseline
+  trial. An unfinished run suppresses paired findings. The existing
+  throughput and P99 verdict stays independent. A repeated pattern can
+  occur even with `no_alarm`. This heuristic can miss jitter, changing
+  periods and overlapping slowdowns. Its periods are measured in commands.
+
+For controlled tests, `--delay-every N` selects commands N, 2N, 3N and
+so on. It defaults to one. Service delay adds work to selected commands.
+Sender delay enforces minimum spacing from the previous admission, so a
+sufficiently slow offered rate may mask it. The detector reads timestamps
+only. It never sees the selected interval.
+
+Reproduce the six same-build controls with [periodic.py](periodic.py).
+
+```sh
+python3 -B bench/periodic.py build/release 2,4 build/periodic
+```
+
+Read `summary.md` alongside each case's manifest. Each case uses a fresh
+A/A calibration and alternating A/B pairs. The holdout has no injection.
+Two cases use continuous 12 µs sender spacing or extra service. Two use
+120 µs every 100 commands on the respective side. The final case adds
+50 µs to service every 1,000 commands. All use a 30 µs analysis threshold.
+The manifest records the admission batch, client and worker counts, window,
+and Linux device numbers for input and output, with block names when visible.
+The timed engine is memory-only. The filesystems hold inputs and reports.
+
+### Reading a sparse signal
+
+In one six-pair run on a Xeon D-1548, the rare-service control produced
+these service episode starts in each candidate trace.
+
+```text
+212, 1000, 2000, 3000, 3929, 4000, 5000
+```
+
+Only three of the six consecutive gaps equal 1,000. The position check
+finds five of five expected slots and five of seven observed starts.
+All six candidates showed the service pattern and none of the baseline
+trials did. Queueing followed at positions 1,001, 2,001, 3,001 and 4,001.
+The queue offset is 1 even though the first hit is 1,001.
+
+The same comparison returned `no_alarm`. Its A/A P99 variation pushed
+the P99 threshold above 1,700%. The periodic signal still describes
+where to look in the trace. It does not establish a capacity regression
+or explain the two other slow commands.
+
 ## Reproduce the calibration
 
 On Linux, install the [test dependencies](../docs/build.md#linux-test-profiles).
