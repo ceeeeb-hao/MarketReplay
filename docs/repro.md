@@ -6,6 +6,9 @@ confirmed external `shrink` result and verifies it in a fresh working
 directory. It uses Python 3.8+ and the standard library. The CLI, adapter
 and their runtime dependencies must be available separately.
 
+After reproducing the failure, [compare two builds](regress.md) using the
+reduced log and the original observation mode.
+
 ## Export a case
 
 Run from the repository root with the Release CLI. Use new directories.

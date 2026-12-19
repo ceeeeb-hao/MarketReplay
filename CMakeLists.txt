@@ -28,7 +28,7 @@ if(MARKETREPLAY_BUILD_CLI)
         MR_LEVEL_CACHE=$<BOOL:${MARKETREPLAY_CACHE_LEVEL}>)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(replay_cli PRIVATE src/recovery/codec.cpp src/recovery/journal.cpp
-            src/recovery/verify.cpp src/recovery/matrix.cpp src/cli/external.cpp)
+            src/recovery/verify.cpp src/recovery/matrix.cpp src/cli/external.cpp src/cli/regress.cpp)
         add_executable(marketreplay_adapter examples/adapter.cpp)
         target_include_directories(marketreplay_adapter PRIVATE src/cli)
         target_link_libraries(marketreplay_adapter PRIVATE replay_cli)
@@ -119,6 +119,9 @@ if(BUILD_TESTING)
             add_test(NAME repro.external COMMAND ${Python3_EXECUTABLE} -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/repro.py $<TARGET_FILE:marketreplay>)
             set_tests_properties(repro.external PROPERTIES TIMEOUT 120)
+            add_test(NAME regress.external COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/regress.py $<TARGET_FILE:marketreplay>)
+            set_tests_properties(regress.external PROPERTIES TIMEOUT 90)
             foreach(case IN ITEMS noisy budgets matrix recovery identity)
                 add_test(NAME search.${case} COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/search.py $<TARGET_FILE:marketreplay>

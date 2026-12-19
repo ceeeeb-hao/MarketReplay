@@ -2,6 +2,9 @@
 
 ## Run an explanation
 
+For a repeatable difference, [check a baseline build](regress.md) with
+the same log and mode before calling it a candidate regression.
+
 If a synthetic log ends with a queue change and fills still agree, the
 [one-lot probe](probe.md) can test a continuation in a separate copy.
 

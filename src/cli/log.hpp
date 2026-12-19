@@ -57,6 +57,9 @@ struct Search {
 int shrink(std::istream& input, std::ostream& output, Engine* candidate, const Search& search);
 
 #ifdef __linux__
+int regress(std::ostream& out, Explain cfg, const std::string& baseline,
+            const std::string& directory);
+
 inline constexpr std::string_view stages[] = {
     "before-write", "mid-frame", "after-sync", "after-apply",
     "after-ack", "snapshot-write", "before-rename", "after-rename"

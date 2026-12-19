@@ -50,6 +50,9 @@ constexpr auto usage =
     "[--candidate indexed] [--repeat N] [--recheck N]\n"
 #ifdef __linux__
     "Linux: probe also accepts --adapter PATH [--timeout-ms N] at batch size 1\n"
+    "marketreplay regress --input FILE --adapter CANDIDATE --baseline BASELINE "
+    "--mode full|trades|aggregate --dir NEW_DIR [--repeat N] [--recheck N] "
+    "[--batch-size 1..64] [--timeout-ms N]\n"
 #endif
     "marketreplay replay --input FILE [--engine reference] [--speed max|N] [--output FILE]\n"
     "marketreplay generate --scenario fifo|sweep|cancel|retry [--seed N] [--rounds N] [--output "
@@ -173,6 +176,25 @@ int run(int argc, char** argv) {
         std::ifstream input(take("--input", ""), std::ios::binary);
         if (!input) throw std::invalid_argument("cannot open input");
         status = matrix(input, output(), points, phases, repeat, seed, search);
+    } else if (action == "regress") {
+        Explain cfg;
+        cfg.path = take("--input", "");
+        cfg.adapter = take("--adapter", "");
+        cfg.candidate = "external";
+        cfg.required = take("--mode", "");
+        cfg.optional = "none";
+        cfg.format = "json";
+        cfg.batch = decimal<unsigned>(take("--batch-size", "1"), "batch-size");
+        cfg.timeout_ms = decimal<unsigned>(take("--timeout-ms", "5000"), "timeout-ms");
+        cfg.repeat = decimal<unsigned>(take("--repeat", "3"), "repeat");
+        cfg.recheck = decimal<unsigned>(take("--recheck", "10"), "recheck");
+        auto baseline = take("--baseline", "");
+        auto directory = take("--dir", "");
+        if (cfg.path.empty() || cfg.adapter.empty() || baseline.empty() || directory.empty())
+            throw std::invalid_argument("regress requires --input, --adapter, --baseline and --dir");
+        if (cfg.required != "full" && cfg.required != "trades" && cfg.required != "aggregate")
+            throw std::invalid_argument("expected --mode full|trades|aggregate");
+        status = regress(output(), cfg, baseline, directory);
     } else if (action == "verify-recovery") {
         auto source = take("--input", "");
         auto dir = take("--dir", "");
@@ -316,13 +338,16 @@ int main(int argc, char** argv) {
         return std::cout ? 0 : 1;
     }
     if (action != "compare" && action != "explain" && action != "probe" && action != "matrix" &&
+#ifdef __linux__
+        action != "regress" &&
+#endif
         action != "shrink" && action != "feed" && action != "replay" && action != "generate" &&
         action != "verify-recovery" && action != "inspect-recovery") {
         std::cerr << usage;
         return 2;
     }
     const bool comparing = action == "compare" || action == "explain" || action == "probe" ||
-                           action == "matrix" || action == "shrink";
+                           action == "matrix" || action == "shrink" || action == "regress";
     try {
         std::cout.exceptions(std::ios::failbit | std::ios::badbit);
         return run(argc, argv);
