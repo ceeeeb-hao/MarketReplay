@@ -96,6 +96,13 @@ source or use the matching tagged reader.
 
 ## Outside the stability guarantee
 
+The new verification commands on main have their own result and exit
+semantics. See [explain](verification-report.md), [probe](probe.md),
+[regress](regress.md), [fuzz](fuzz.md) and [explain-recovery](recovery-evidence.md).
+For example, a successful probe can **distinguish** two engines and exit 0.
+Use the matching command's status field. Pin the source commit or executable
+digest for these reports while main and the v1.0.0 tag share a version number.
+
 The internal C++ API and ABI, WAL bytes, snapshots, benchmark output,
 search heuristics, bundle metadata, crash diagnostics and teaching faults
 can evolve. Keep original command logs. Recovery directories are local

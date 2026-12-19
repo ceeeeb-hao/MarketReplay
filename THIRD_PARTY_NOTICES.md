@@ -1,3 +1,11 @@
+## Optional Liquibook integration
+
+The standalone [adapter](adapters/liquibook/README.md) uses separately
+obtained Liquibook headers. The build checks and copies the [upstream
+notice](https://github.com/enewhuis/liquibook/blob/891f39d0cfe78f8202535da75af9a6b4480eeeaa/license.txt)
+as `Liquibook-license.txt`. Keep that file with distributed adapter binaries.
+The core and CLI do not include or link Liquibook.
+
 ## nlohmann/json
 
 MarketReplay uses the [nlohmann/json header](https://github.com/nlohmann/json/blob/v3.11.3/LICENSE.MIT).

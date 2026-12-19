@@ -56,6 +56,31 @@ the expected differences and the recovery harness verifies zero duplicate
 trades. Use [the compatibility guide](compatibility.md) for version discovery,
 exit codes and migration.
 
+## Optional Liquibook checks
+
+On Linux, start with the CLI build above and a trusted full clone of
+Liquibook. You also need Git, Bash, tar, realpath, a C++20 compiler and
+Python 3.8+. Use a fresh output directory on a filesystem that permits
+execution. The adapter uses the installed JSON package or the CLI build's
+fallback header. The main build and CI require no Liquibook download.
+
+```sh
+git clone https://github.com/enewhuis/liquibook.git build/liquibook-source
+bash scripts/check-liquibook.sh build/release build/liquibook-source build/integration
+```
+
+The [runner](../scripts/check-liquibook.sh) extracts pinned objects from
+the clone without checking out another revision. It tests the standalone
+[trades adapter](../adapters/liquibook/README.md) and verifies raw callbacks
+against [six hand-checked cases](../tests/matching/README.md). Open
+`build/integration/matching/summary.md` for the results. The Python fault
+is a separate column. Requiring full queues from the trades peer must
+produce an incomparable result. The runner also checks a one-lot
+continuation, runs 20 generated cases and compares the two historical
+[replace callbacks](liquibook-32.md). See `probe.json`, `random.json` and
+`replace.log` under the same directory. The temporary adapter is removed
+on exit. Use the standalone build if you need to keep the executable.
+
 ## Linux test profiles
 
 On Ubuntu 24.04, install the build dependencies for all four profiles.

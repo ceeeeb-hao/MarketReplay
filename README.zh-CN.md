@@ -8,13 +8,15 @@
 [![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-435979)](docs/build.md)
 [![MIT](https://img.shields.io/badge/license-MIT-087f73)](LICENSE)
 
-**逐单回放，定位两套撮合引擎的首次分歧。**
+**MarketReplay · 撮合引擎验证**
+
+用同一份订单日志定位两套引擎的首次分歧，把失败用例缩减成可复现的回归测试。
 
 [快速开始](#快速开始) · [系统架构](#系统架构) · [接入引擎](#接入自己的引擎) · [English](README.md)
 
 </div>
 
-## 价格和总量都对，卖单却排错了
+## 价格相同，总量相同，下一手该和谁成交？
 
 卖单 **#40** 先挂出 10 手，**#30** 随后以相同价格挂出 8 手。
 一笔买单吃掉了 4 手。两套引擎都显示**还剩 14 手**，但卖单的排队顺序已经不同。
@@ -22,7 +24,9 @@
 | 引擎 | 卖单队列（从前到后） | 下一笔 |
 | --- | --- | --- |
 | 参考 | **#40** × 6 → #30 × 8 | **#40** |
-| 错误 | **#30** × 8 → #40 × 6 | **#30** |
+| 教学故障 | **#30** × 8 → #40 × 6 | **#30** |
+
+只回放前三条指令，双方的成交记录完全一致。现在[在副本里追加一手买单](docs/probe.md)，参考引擎和 **#40** 成交，教学引擎却选了 **#30**。原始日志保持不变。
 
 MarketReplay 能在**下一笔成交发生前**发现错位。即使在这 4 条指令中穿插 1,000 条无关的挂单和撤单，它也能找到首次分歧，把 **1,004 条指令缩减到 3 条**，单独回放就能复现问题。
 
@@ -68,7 +72,7 @@ MarketReplay 能在**下一笔成交发生前**发现错位。即使在这 4 条
 另见[中文入门指南](docs/quickstart-zh.md)和 [Windows、依赖及离线构建说明](docs/build.md)。
 
 ```sh
-git clone --branch v1.0.0 https://github.com/ceeeeb-hao/MarketReplay.git
+git clone --branch main https://github.com/ceeeeb-hao/MarketReplay.git
 cd MarketReplay
 cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release
 cmake --build build/release --parallel 4
@@ -76,7 +80,14 @@ cmake --build build/release --parallel 4
 ```
 
 内置参考引擎和索引引擎对[这 4 条指令](examples/fifo.jsonl)的处理结果一致，输出中会看到 `"status": "match"`。
-接着，试试测试程序里带有先入先出（FIFO）缺陷的示例引擎。
+以下示例使用 **main** 分支。[v1.0.0 标签](https://github.com/ceeeeb-hao/MarketReplay/tree/v1.0.0)尚未包含 `explain` 和 `probe`。先在新目录里做追加一手的实验。
+
+```sh
+./build/release/marketreplay_demo probe --source synthetic --candidate faulty-fifo \
+  --input tests/matching/fifo-prefix.jsonl --dir build/next-lot
+```
+
+打开 `build/next-lot/summary.md`。命令返回 **0** 表示实验完成，`distinguished` 表示追加的订单揭示了分歧。要检查原来四条指令是否一致，再运行下面的命令。
 
 ```sh
 ./build/release/marketreplay_demo compare --candidate faulty-fifo --input examples/fifo.jsonl
@@ -107,13 +118,16 @@ cmake --build build/release --parallel 4
 | --- | --- |
 | [确定性回放](docs/jsonl.md) | 逻辑时间、撤单、重复请求和[撮合规则](docs/session.md) |
 | [比对两套引擎](docs/compare.md) | 逐笔成交或逐单排队信息中的期望值与实际值 |
-| [缩减失败用例](docs/shrink.md) | 可独立回放的输入及原始序号，适用于内置引擎 |
-| [验证崩溃恢复](docs/recovery.md) | 已确认指令、快照和预写日志是否一致 |
+| [解释差异](docs/verification-report.md) | 首次队列变化、首次成交变化、多次独立运行的结果是否稳定 |
+| [缩减失败用例](docs/shrink.md) | 保留必要指令和原始序号，外部用例还可[打包复验](docs/repro.md) |
+| [跨版本核对](docs/regress.md) | 旧版外部引擎是否已经存在差异 |
+| [生成测试用例](docs/fuzz.md) | 按种子生成订单、检查撮合性质并保存失败输入 |
+| [验证崩溃恢复](docs/recovery-evidence.md) | 重试回报中的历史成交和本次新增成交 |
 | [接入外部进程](docs/adapter.md) | 自有引擎的响应，以及[行情快照与增量更新](docs/adapter.md#market-data) |
-| [负载与回归测试](bench/load.md) | 排队时间、服务时间、尾延迟和未完成的指令 |
+| [负载与回归测试](bench/load.md#locate-periodic-stalls) | 按指令位置定位周期性慢点，区分发送延迟和服务时间 |
 
 核心模型在每个会话中处理一个品种，价格和数量分别用整数价位和手数表示，遵循价格优先、时间优先。
-外部进程接入、崩溃测试和定时负载测试需要 Linux。项目用于离线验证，使用合成订单和可信的本地程序，不连接实盘。
+外部进程接入与缩减、复现包、跨版本检查、崩溃测试和定时负载测试需要 Linux。项目用于离线验证，使用合成订单和可信的本地程序，不连接实盘。
 
 ## 接入自己的引擎
 
@@ -126,6 +140,12 @@ cmake --build build/release --parallel 4
 ```
 
 这次比对应该通过。[完整接入示例](examples/acceptance/README.md)还演示了如何用[安装后的命令行工具](docs/build.md#install-the-cli)复现排队错误、验证崩溃恢复。
+
+### 用真实引擎验算
+
+[可选的 Liquibook 集成检查](docs/build.md#optional-liquibook-checks)把原始成交回调与[六组手算用例](tests/matching/README.md)逐笔核对。适配器只提供成交，无法直接看到队列。教学用的 FIFO 故障在独立 Python 进程里运行。
+
+在 [Liquibook 历史案例](docs/liquibook-32.md)中，一笔 10 手的挂单成交 4 手后再减 2 手。修复前的改单回调报告 **10 → 8**，修复后报告 **6 → 4**。实验用相同的三步操作直接核对两个上游版本的回调参数。
 
 ## 吞吐量都掉了六成，慢在哪里？
 
