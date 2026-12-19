@@ -10,8 +10,10 @@
 namespace marketreplay::cli {
 using Json = nlohmann::json;
 struct Explain;
+struct Observation;
+using CheckObservation = std::function<void(const Observation&)>;
 int verification_report(Json& report, Engine* candidate, const Explain& cfg,
-                        bool capture_trades = false);
+                        bool capture_trades = false, const CheckObservation& check = {});
 
 struct InputError : std::invalid_argument {
     using std::invalid_argument::invalid_argument;

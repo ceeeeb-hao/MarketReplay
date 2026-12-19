@@ -2,6 +2,9 @@
 
 ## Run an explanation
 
+To generate bounded order streams and check properties while comparing
+them, start with [deterministic campaigns](fuzz.md).
+
 For a repeatable difference, [check a baseline build](regress.md) with
 the same log and mode before calling it a candidate regression.
 

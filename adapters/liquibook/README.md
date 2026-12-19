@@ -92,6 +92,10 @@ Use a follow-up crossing order to observe its effect.
 
 ## Supported subset
 
+Use [random limit-order scenarios](../../docs/fuzz.md) for trade checks.
+The [historical replace callback experiment](../../docs/liquibook-32.md)
+uses a separate native witness and two older upstream revisions.
+
 - One empty book per process and one instrument per [format 1](../../docs/jsonl.md)
   log, rules 0.2.0, one command per batch. Sequence starts at 1. Time may tie.
 - Ordinary buy and sell limit orders. Positive integer ticks and lots up to

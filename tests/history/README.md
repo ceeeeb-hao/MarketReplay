@@ -1,5 +1,8 @@
 # Frozen compatibility cases
 
+The opt-in [Liquibook #32 witness](../../docs/liquibook-32.md) checks
+upstream revisions separately. It is outside the frozen CLI fixtures.
+
 The [CTest check](../history.cmake) pins these inputs and outputs by SHA-256.
 It runs without Git history or network access. JSONL output is tested byte
 for byte. The comparison report is checked as a JSON value.

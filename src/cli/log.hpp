@@ -37,6 +37,13 @@ struct Explain {
     unsigned batch = 1, timeout_ms = 5000;
     unsigned repeat = 3, recheck = 10;
 };
+struct Campaign {
+    std::string directory, profile;
+    std::uint64_t seed = 42;
+    unsigned scenarios = 10, max_events = 32;
+    bool reduce = false;
+};
+int fuzz(std::ostream& out, Engine* candidate, Explain cfg, const Campaign& campaign);
 int explain(std::ostream& out, Engine* candidate, const Explain& options);
 int probe(std::ostream& out, Engine* candidate, Explain options,
           const std::string& directory, const std::string& source);
@@ -48,6 +55,7 @@ int compare(std::istream& input, std::ostream& output, Engine& reference,
 using FaultHook = void (*)(const std::string&);
 struct Search {
     std::string candidate, mode, stage, fault, directory;
+    std::string expected_report;
     std::string adapter;
     unsigned batch = 1;
     Sequence at = 0;

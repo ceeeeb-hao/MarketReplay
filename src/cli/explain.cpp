@@ -213,7 +213,8 @@ class Baseline {
 };
 
 void run_mode(const Explain& cfg, Engine* candidate, const std::string& mode,
-              const std::string& bytes, Json& report, bool capture_trades) {
+              const std::string& bytes, Json& report, bool capture_trades,
+              const CheckObservation& check) {
     auto& result = report["modes"][mode];
     auto& completed = report["repetitions"]["completed"][mode];
     completed = "0";
@@ -259,6 +260,9 @@ void run_mode(const Explain& cfg, Engine* candidate, const std::string& mode,
                     trace.add(encoded);
                     trace.add("\n");
                     baseline.observe(attempt, *item, encoded);
+                    // Check the same observations as the differential pass, without
+                    // launching a separate peer that might exhibit different behavior.
+                    if (check && attempt == 1) check(*item);
                 }
                 return item;
             };
@@ -393,7 +397,8 @@ void markdown(std::ostream& out, const Json& report) {
 
 } // namespace
 
-int verification_report(Json& report, Engine* candidate, const Explain& cfg, bool capture_trades) {
+int verification_report(Json& report, Engine* candidate, const Explain& cfg, bool capture_trades,
+                        const CheckObservation& check) {
     report = {{"schema", "verification-draft-1"},
               {"kind", "observation"},
               {"modes", coverage(cfg)},
@@ -440,7 +445,10 @@ int verification_report(Json& report, Engine* candidate, const Explain& cfg, boo
     int code = 0;
     try {
         auto bytes = snapshot(cfg.path, report["input"]);
-        setup["binary_sha256"] = file_digest(executable);
+        // A campaign may run thousands of sessions in this one driver process.
+        // Only cache the running image. External peers can change between launches.
+        static const auto driver_sha = file_digest(executable);
+        setup["binary_sha256"] = driver_sha;
         if (!candidate) setup["adapter_sha256"] = file_digest(cfg.adapter);
         // Negotiate required views first, so a trades-only adapter need not accept full.
         for (bool required : {true, false})
@@ -448,7 +456,7 @@ int verification_report(Json& report, Engine* candidate, const Explain& cfg, boo
                 if (!report.at("modes").contains(mode) ||
                     report.at("modes").at(mode).at("required") != required)
                     continue;
-                run_mode(cfg, candidate, mode, bytes, report, capture_trades);
+                run_mode(cfg, candidate, mode, bytes, report, capture_trades, check);
             }
         summarize(report);
         const auto& status = report.at("summary").at("status");

@@ -293,6 +293,12 @@ int shrink(std::istream& input, std::ostream& output, Engine* candidate, const S
 #else
     initial = replay.run(all, original_text, cfg.timeout_ms);
 #endif
+    // A fuzz campaign already observed a specific failure. A peer that changed
+    // between screening and reduction must not replace that witness.
+    if (!cfg.expected_report.empty() && initial.report.dump() != cfg.expected_report) {
+        output << "{\"status\":\"unstable\"}\n";
+        return 1;
+    }
     // compare_report stops at the first difference. Earlier rows necessarily
     // equalled the deterministic reference. Compare both complete final views
     // for repeats of the SAME input, even when the differing field is unchanged.

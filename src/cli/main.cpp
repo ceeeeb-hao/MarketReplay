@@ -25,6 +25,8 @@ using namespace marketreplay::cli;
 constexpr auto usage =
     "MarketReplay " MARKETREPLAY_VERSION " | offline matching engine verification\n"
     "marketreplay --help | --version [--json]\n"
+    "marketreplay fuzz --dir NEW_DIR [--seed N] [--scenarios N] [--max-events N] "
+    "[--profile limit|retry] [--mode full|trades] [--candidate indexed] [--shrink]\n"
     "marketreplay feed --input FILE [--drop-at N] [--output FILE]\n"
 #ifdef __linux__
     "Linux: compare, explain, replay (max speed) and feed also accept --adapter PATH "
@@ -50,6 +52,7 @@ constexpr auto usage =
     "[--candidate indexed] [--repeat N] [--recheck N]\n"
 #ifdef __linux__
     "Linux: probe also accepts --adapter PATH [--timeout-ms N] at batch size 1\n"
+    "Linux: fuzz accepts --adapter PATH [--timeout-ms N] instead of --candidate\n"
     "marketreplay regress --input FILE --adapter CANDIDATE --baseline BASELINE "
     "--mode full|trades|aggregate --dir NEW_DIR [--repeat N] [--recheck N] "
     "[--batch-size 1..64] [--timeout-ms N]\n"
@@ -70,12 +73,20 @@ std::unique_ptr<marketreplay::Engine> make_candidate(const std::string& name) {
 int run(int argc, char** argv) {
     const std::string_view action = argv[1];
     std::map<std::string, std::string> options;
-    for (int i = 2; i < argc; i += 2) {
+    bool reduce = false;
+    for (int i = 2; i < argc;) {
+        if (action == "fuzz" && std::string_view(argv[i]) == "--shrink") {
+            if (reduce) throw std::invalid_argument("duplicate --shrink");
+            reduce = true;
+            ++i;
+            continue;
+        }
         if (i + 1 == argc || !std::string_view(argv[i]).starts_with("--") ||
             !*argv[i+1] || std::string_view(argv[i+1]).starts_with("--"))
             throw std::invalid_argument("expected --option value");
         if (!options.emplace(argv[i], argv[i+1]).second)
             throw std::invalid_argument("duplicate option: " + std::string(argv[i]));
+        i += 2;
     }
     // Consume recognized options so output() can reject leftovers before
     // creating a file, including flags meant for the other subcommand.
@@ -216,6 +227,32 @@ int run(int argc, char** argv) {
         if (!input) throw std::invalid_argument("cannot open input");
         auto next = adapter("aggregate", source);
         feed(input, output(), drop, std::move(next));
+    } else if (action == "fuzz") {
+        Campaign campaign;
+        campaign.directory = take("--dir", "");
+        campaign.profile = take("--profile", "limit");
+        campaign.seed = decimal<std::uint64_t>(take("--seed", "42"), "seed");
+        campaign.scenarios = decimal<unsigned>(take("--scenarios", "10"), "scenarios");
+        campaign.max_events = decimal<unsigned>(take("--max-events", "32"), "max-events");
+        campaign.reduce = reduce;
+        Explain cfg;
+        cfg.required = take("--mode", "full");
+        cfg.optional = "none";
+        cfg.format = "json";
+        cfg.executable = argv[0];
+        std::unique_ptr<marketreplay::Engine> candidate;
+#ifdef __linux__
+        if (options.contains("--adapter")) {
+            cfg.adapter = take("--adapter", "");
+            cfg.timeout_ms = decimal<unsigned>(take("--timeout-ms", "5000"), "timeout-ms");
+            cfg.candidate = "external";
+        } else
+#endif
+        {
+            cfg.candidate = take("--candidate", "indexed");
+            candidate = make_candidate(cfg.candidate);
+        }
+        status = fuzz(output(), candidate.get(), cfg, campaign);
     } else if (action == "explain" || action == "probe") {
         Explain cfg;
         cfg.path = take("--input", "");
@@ -341,13 +378,14 @@ int main(int argc, char** argv) {
 #ifdef __linux__
         action != "regress" &&
 #endif
-        action != "shrink" && action != "feed" && action != "replay" && action != "generate" &&
+        action != "fuzz" && action != "shrink" && action != "feed" && action != "replay" && action != "generate" &&
         action != "verify-recovery" && action != "inspect-recovery") {
         std::cerr << usage;
         return 2;
     }
     const bool comparing = action == "compare" || action == "explain" || action == "probe" ||
-                           action == "matrix" || action == "shrink" || action == "regress";
+                           action == "matrix" || action == "shrink" || action == "regress" ||
+                           action == "fuzz";
     try {
         std::cout.exceptions(std::ios::failbit | std::ios::badbit);
         return run(argc, argv);
