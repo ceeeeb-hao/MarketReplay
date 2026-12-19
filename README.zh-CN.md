@@ -3,32 +3,29 @@
 <p><img src="docs/assets/marketreplay.svg" width="960" alt="MarketReplay · 撮合引擎验证" /></p>
 
 [![CI](https://github.com/ceeeeb-hao/MarketReplay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ceeeeb-hao/MarketReplay/actions/workflows/ci.yml)
-[![Latest tag](https://img.shields.io/github/v/tag/ceeeeb-hao/MarketReplay?sort=semver&label=version&color=087f73)](https://github.com/ceeeeb-hao/MarketReplay/tags)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-315c90)](docs/build.md)
 [![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-435979)](docs/build.md)
 [![MIT](https://img.shields.io/badge/license-MIT-087f73)](LICENSE)
 
-**MarketReplay · 撮合引擎验证**
+**用同一份订单逐笔核对两套撮合引擎，找到首次分歧，留下能复现的测试用例。**
 
-用同一份订单日志定位两套引擎的首次分歧，把失败用例缩减成可复现的回归测试。
-
-[快速开始](#快速开始) · [系统架构](#系统架构) · [接入引擎](#接入自己的引擎) · [English](README.md)
+[快速开始](#快速开始) · [实测报告](examples/next-lot/README.md) · [Liquibook 案例](#liquibook-集成) · [接入自己的引擎](#接入自己的引擎) · [English](README.md)
 
 </div>
 
-## 价格相同，总量相同，下一手该和谁成交？
+## 还剩 14 手，下一手该和谁成交？
 
-卖单 **#40** 先挂出 10 手，**#30** 随后以相同价格挂出 8 手。
-一笔买单吃掉了 4 手。两套引擎都显示**还剩 14 手**，但卖单的排队顺序已经不同。
+两笔卖单都挂在 100 这个价位。**#40** 先挂 10 手，**#30** 再挂 8 手。
+一笔买单吃掉 **#40** 的 4 手。两套引擎的成交记录和剩余总量都相同，教学引擎却把先到的卖单移到了队尾。
 
-| 引擎 | 卖单队列（从前到后） | 下一笔 |
+| 部分成交后 | 卖单队列（从前到后） | 下一手成交方 |
 | --- | --- | --- |
-| 参考 | **#40** × 6 → #30 × 8 | **#40** |
-| 教学故障 | **#30** × 8 → #40 × 6 | **#30** |
+| 参考引擎 | **#40** × 6 → #30 × 8 | **#40** |
+| 注入 FIFO 故障的教学引擎 | **#30** × 8 → #40 × 6 | **#30** |
 
-只回放前三条指令，双方的成交记录完全一致。现在[在副本里追加一手买单](docs/probe.md)，参考引擎和 **#40** 成交，教学引擎却选了 **#30**。原始日志保持不变。
+[打开实测报告](examples/next-lot/README.md)，看 MarketReplay 如何在**日志副本**中追加一手买单，验证队列变化是否影响成交。
 
-MarketReplay 能在**下一笔成交发生前**发现错位。即使在这 4 条指令中穿插 1,000 条无关的挂单和撤单，它也能找到首次分歧，把 **1,004 条指令缩减到 3 条**，单独回放就能复现问题。
+即使混入 1,000 条无关指令，MarketReplay 也能把 **1,004 条指令缩减到 3 条**，复现队列错位。再保留第 4 条，就能复现成交方错误。
 
 <img src="docs/assets/terminal.gif" width="960" alt="第 603 条指令执行后，错误引擎让 #30 排到了 #40 前面。保留第 201、402、603 条指令即可复现。内置索引引擎通过比对。" />
 
@@ -87,32 +84,63 @@ cmake --build build/release --parallel 4
   --input tests/matching/fifo-prefix.jsonl --dir build/next-lot
 ```
 
-打开 `build/next-lot/summary.md`。命令返回 **0** 表示实验完成，`distinguished` 表示追加的订单揭示了分歧。要检查原来四条指令是否一致，再运行下面的命令。
+打开 `build/next-lot/summary.md`，也可以直接看[已保存的报告](examples/next-lot/README.md)。
+`probe` 返回 **0** 表示实验完成。这里的 `distinguished` 表示追加的一手买单揭示了成交方差异。
+
+### 两套引擎最早在哪里出现分歧？
+
+用 `explain` 分析原始的四条指令。这份日志中最后一笔买单是 **6 手**。每种比对模式都从空订单簿开始。
 
 ```sh
-./build/release/marketreplay_demo compare --candidate faulty-fifo --input examples/fifo.jsonl
+./build/release/marketreplay_demo explain --candidate faulty-fifo \
+  --input examples/fifo.jsonl --format markdown
 ```
 
-此时退出码 **1** 表示发现分歧。报告中的关键字段如下。
+| [比对模式](docs/verification-report.md) | 首次分歧 | 核对结果 |
+| --- | --- | --- |
+| 完整队列 | 第 3 条 | `asks[0].order_id` 预期为 40，实际为 30 |
+| 逐笔成交 | 第 4 条 | `trades[0].maker` 预期为 40，实际为 30 |
+| 聚合深度 | 无 | 双方在价位 100 都剩下 8 手 |
 
-```json
-{
-  "status": "divergence",
-  "seq": "3",
-  "difference": { "field": "asks[0].order_id", "expected": "40", "actual": "30" }
-}
+教学故障会按预期返回 **1**。去掉 `--format markdown` 即可获得 JSON 报告。
+
+## Liquibook 集成
+
+### 用三步操作复现一次真实的改单错误
+
+卖方挂出 **10** 手，成交 **4** 手后，再把剩余数量减少 **2** 手。此时，改单回调应该报告哪两个数字？
+
+| [Liquibook #32](https://github.com/enewhuis/liquibook/issues/32) | 改单前 | 改单后 |
+| --- | ---: | ---: |
+| 修复前的版本 | 10 | 8 |
+| 修复后的版本 | **6** | **4** |
+
+[复现上游修复](docs/liquibook-32.md)时，两个版本运行同一个原生测试。只有完整的三步操作能区分它们。
+这个实验核对的是回调参数，不能据此推断发生了额外成交。
+
+另一个实验通过[独立适配器](adapters/liquibook/README.md)把真实成交回调与[六组手算用例](tests/matching/README.md)逐笔核对。
+适配器只能观察成交。上文的 FIFO 故障由 MarketReplay 教学程序注入。
+
+[在 Linux 上运行两组实验](docs/build.md#optional-liquibook-checks)
+
+## 接入自己的引擎
+
+在 Linux 上，引擎通过标准输入读取请求，通过标准输出返回结果。
+可以先试试[独立实现的 Python 引擎](examples/acceptance/python_engine.py)，它只依赖标准库。
+
+```sh
+./build/release/marketreplay compare --input examples/fifo.jsonl \
+  --adapter ./examples/acceptance/python_engine.py --batch-size 4
 ```
 
-在这份短日志里，默认的 `--mode full` 在第 3 条就发现了队首变化。
-改用 `--mode trades`，要等到第 4 条成交时才能发现卖单选错了。
-只比较聚合行情的 `--mode aggregate` 则会全程通过。[了解三种比对模式](docs/compare.md)
+这次比对应该通过。[完整接入示例](examples/acceptance/README.md)还演示了如何用[安装后的命令行工具](docs/build.md#install-the-cli)复现排队错误、验证崩溃恢复。
 
 ## 系统架构
 
 两套引擎按相同顺序处理一份 JSONL 日志。每执行一条指令，比对器就检查一次结果，遇到首次分歧即停。
 下图沿用动图中的长日志，因此部分成交发生在第 603 条。
 
-<img src="docs/assets/architecture-zh.svg" width="960" alt="命令日志驱动参考引擎和候选引擎，逐条比对并定位首次分歧。内置引擎支持用例缩减。崩溃恢复和负载测试也复用这份日志。" />
+<img src="docs/assets/architecture-zh.svg" width="960" alt="命令日志驱动参考引擎和候选引擎，逐条比对并定位首次分歧。内置和外部引擎都支持失败用例缩减。崩溃恢复和负载测试也复用这份日志。" />
 
 | 想做什么 | 可以检查什么 |
 | --- | --- |
@@ -129,39 +157,7 @@ cmake --build build/release --parallel 4
 核心模型在每个会话中处理一个品种，价格和数量分别用整数价位和手数表示，遵循价格优先、时间优先。
 外部进程接入与缩减、复现包、跨版本检查、崩溃测试和定时负载测试需要 Linux。项目用于离线验证，使用合成订单和可信的本地程序，不连接实盘。
 
-## 接入自己的引擎
-
-在 Linux 上，引擎通过标准输入读取请求，通过标准输出返回结果。
-可以先试试[独立实现的 Python 引擎](examples/acceptance/python_engine.py)，它只依赖标准库。
-
-```sh
-./build/release/marketreplay compare --input examples/fifo.jsonl \
-  --adapter ./examples/acceptance/python_engine.py --batch-size 4
-```
-
-这次比对应该通过。[完整接入示例](examples/acceptance/README.md)还演示了如何用[安装后的命令行工具](docs/build.md#install-the-cli)复现排队错误、验证崩溃恢复。
-
-### 用真实引擎验算
-
-[可选的 Liquibook 集成检查](docs/build.md#optional-liquibook-checks)把原始成交回调与[六组手算用例](tests/matching/README.md)逐笔核对。适配器只提供成交，无法直接看到队列。教学用的 FIFO 故障在独立 Python 进程里运行。
-
-在 [Liquibook 历史案例](docs/liquibook-32.md)中，一笔 10 手的挂单成交 4 手后再减 2 手。修复前的改单回调报告 **10 → 8**，修复后报告 **6 → 4**。实验用相同的三步操作直接核对两个上游版本的回调参数。
-
-## 吞吐量都掉了六成，慢在哪里？
-
-在 v0.9.0 的对照实验中，两种人为引入的延迟造成了相近的吞吐量降幅。
-测试报告分别定位到了发送端和撮合引擎。
-
-| 实验条件 | 成对吞吐量变化中位数 | 超过阈值的组数 | 报告结果 |
-| --- | ---: | ---: | --- |
-| 同一程序重复运行 | 0.00% | 0/6 | 未告警 |
-| 发送间隔至少 12 µs | −58.99% | 6/6 | 发送端 |
-| 引擎每次处理额外耗时 12 µs | −60.48% | 6/6 | 撮合引擎 |
-
-实验使用 Linux 和 Xeon D-1548，每轮发送 5,000 条合成重试指令，目标速率为每秒 20 万条。
-这些结果说明工具能在本次实验中区分两种延迟来源，不能据此推算峰值容量或一般场景下的误报率。
-
-[实验方法](bench/load.md#controlled-experiments) · [原始数据](bench/results/load-090.json) · [引擎微基准](bench/README.md)
+[负载对照实验](bench/load.md#controlled-experiments) · [引擎微基准](bench/README.md) · [历史版本](https://github.com/ceeeeb-hao/MarketReplay/tags)
 
 ---
 

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 424" width="1120" height="424" role="img" aria-labelledby="title desc">
-<title id="title">How MarketReplay verifies a log</title><desc id="desc">One log drives a reference and a candidate. Compare after each command. Reduce built-in failures. Recovery and load tests use the log independently.</desc>
+<title id="title">How MarketReplay verifies a log</title><desc id="desc">One log drives a reference and a candidate. Compare after each command. Reduce reproducible failures from built-in or external engines. Recovery and load tests use the log independently.</desc>
 <style>
 text{font-family:Arial,"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
 .label{font-size:23px;font-weight:700}.sub{font-size:18px}
@@ -63,6 +63,6 @@ text{font-family:Arial,"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-s
 <rect class="box" width="256" height="92" stroke-width="1.6" rx="13"/>
 <g class="amber" transform="translate(17 14)"><rect width="34" height="34" rx="8"/>
 <path d="M3 9h6V3M9 9 2 2M21 15h-6v6M15 15l7 7M3 15h6v6M9 15l-7 7M21 9h-6V3M15 9l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(5 5)"/></g>
-<text class="label" x="62" y="39">Shrink</text><text class="sub" x="19" y="73">Built-in engines only</text>
+<text class="label" x="62" y="39">Shrink</text><text class="sub" x="19" y="73">Built-in or external</text>
 </g>
 </svg>

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 424" width="1120" height="424" role="img" aria-labelledby="title desc">
-<title id="title">MarketReplay 验证流程</title><desc id="desc">同一日志送入两套引擎，逐条检查分歧。内置引擎支持失败缩减。恢复验证和压测独立执行。</desc>
+<title id="title">MarketReplay 验证流程</title><desc id="desc">同一日志送入两套引擎，逐条检查分歧。内置和外部引擎都支持失败用例缩减。恢复验证和压测独立执行。</desc>
 <style>
 text{font-family:Arial,"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
 .label{font-size:23px;font-weight:700}.sub{font-size:18px}
@@ -63,6 +63,6 @@ text{font-family:Arial,"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-s
 <rect class="box" width="256" height="92" stroke-width="1.6" rx="13"/>
 <g class="amber" transform="translate(17 14)"><rect width="34" height="34" rx="8"/>
 <path d="M3 9h6V3M9 9 2 2M21 15h-6v6M15 15l7 7M3 15h6v6M9 15l-7 7M21 9h-6V3M15 9l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(5 5)"/></g>
-<text class="label" x="62" y="39">缩减复现用例</text><text class="sub" x="19" y="73">仅限内置引擎</text>
+<text class="label" x="62" y="39">缩减复现用例</text><text class="sub" x="19" y="73">内置引擎或外部进程</text>
 </g>
 </svg>

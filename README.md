@@ -3,36 +3,32 @@
 <p><img src="docs/assets/marketreplay.svg" width="960" alt="MarketReplay · Matching engine verification" /></p>
 
 [![CI](https://github.com/ceeeeb-hao/MarketReplay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ceeeeb-hao/MarketReplay/actions/workflows/ci.yml)
-[![Latest tag](https://img.shields.io/github/v/tag/ceeeeb-hao/MarketReplay?sort=semver&label=version&color=087f73)](https://github.com/ceeeeb-hao/MarketReplay/tags)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-315c90)](docs/build.md)
 [![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-435979)](docs/build.md)
 [![MIT](https://img.shields.io/badge/license-MIT-087f73)](LICENSE)
 
-**MarketReplay · Matching Engine Verification**
+**Test a matching engine against a reference, one order at a time.**
 
-Replay the same orders through two engines. Find their first disagreement and reduce it to a regression test.
-
-[Quick start](#quick-start) · [Architecture](#architecture) · [Connect an engine](#connect-an-engine) · [简体中文](README.zh-CN.md)
+[Quick start](#quick-start) · [Sample report](examples/next-lot/README.md) · [Liquibook case](#liquibook-integration) · [Connect an engine](#connect-an-engine) · [简体中文](README.zh-CN.md)
 
 </div>
 
-## Same price. Same volume. Who gets the next fill?
+## 14 lots left. Who gets the next fill?
 
-Sell order **#40** arrives first with 10 lots. **#30** joins at the same price with 8.
-A buyer takes 4. Both engines show **14 lots left**, but only one preserves time priority.
+Two sellers post at 100 ticks. **#40** arrives first with 10 lots, then **#30** with 8.
+Both engines fill a four-lot buy from **#40**. Same price, same volume, same trade.
+But the demo engine has quietly moved the first seller to the back of the queue.
 
-| Engine | Sell queue, front first | Next fill |
+| After the partial fill | Sell queue, front first | Next lot goes to |
 | --- | --- | --- |
 | Reference | **#40** × 6 → #30 × 8 | **#40** |
-| Teaching fault | **#30** × 8 → #40 × 6 | **#30** |
+| Injected FIFO bug | **#30** × 8 → #40 × 6 | **#30** |
 
-Replay just those three commands. Both engines agree on the fills so far.
-Now [add one lot to a copy](docs/probe.md). The reference fills it from
-**#40**. The teaching engine picks **#30**. The original log stays intact.
+[Inspect the recorded run](examples/next-lot/README.md) to see how one extra buy
+on a **copy** of the log exposes the wrong seller.
 
-MarketReplay catches the queue change **before the next trade**. Give it a log
-with 1,000 unrelated commands mixed in and it still finds the first difference,
-then shrinks **1,004 commands to 3**.
+With 1,000 unrelated commands mixed in, MarketReplay shrinks the queue failure
+from **1,004 commands to 3**. Keep a fourth to reproduce the wrong fill.
 
 <img src="docs/assets/terminal.gif" width="960" alt="The faulty engine moves #30 ahead of #40 at command 603. Only commands 201, 402 and 603 are needed to reproduce the failure. The indexed engine passes." />
 
@@ -94,53 +90,49 @@ predates `explain` and `probe`. Run the one-lot experiment in a fresh directory.
   --input tests/matching/fifo-prefix.jsonl --dir build/next-lot
 ```
 
-Open `build/next-lot/summary.md`. The probe exits **0** with
-`distinguished` when the extra order reveals the difference. To gate a
-change on the original four commands, use the comparator instead.
+Open `build/next-lot/summary.md` or [read the saved report](examples/next-lot/README.md).
+The probe exits **0** when the experiment completes. Here, `distinguished`
+means the extra lot revealed a different seller.
+
+### Where did the engines first disagree?
+
+Use `explain` on the original four orders. The final buy is for **six** lots
+in this log. Each mode starts with a fresh book.
 
 ```sh
-./build/release/marketreplay_demo compare --candidate faulty-fifo --input examples/fifo.jsonl
+./build/release/marketreplay_demo explain --candidate faulty-fifo \
+  --input examples/fifo.jsonl --format markdown
 ```
 
-Exit code **1** means the engines diverged. The report includes these fields.
+| [Observation mode](docs/verification-report.md) | First difference | Field |
+| --- | --- | --- |
+| Full queue | Command 3 | `asks[0].order_id` changed from 40 to 30 |
+| Trades | Command 4 | `trades[0].maker` changed from 40 to 30 |
+| Aggregate depth | None | Both books still show 8 lots at 100 |
 
-```json
-{
-  "status": "divergence",
-  "seq": "3",
-  "difference": { "field": "asks[0].order_id", "expected": "40", "actual": "30" }
-}
-```
+Exit **1** is expected for this fault. Remove `--format markdown` to get JSON.
 
-On this short log, `--mode full` (default) catches the queue change at command 3.
-`--mode trades` catches the wrong seller at command 4. With `--mode aggregate`,
-the totals agree throughout. [Compare the three modes](docs/compare.md).
+## Liquibook integration
 
-## Architecture
+### A historical bug in three steps
 
-The same JSONL log drives both engines. After each command, the comparator
-checks their outputs and stops at the first difference. The diagram follows
-the longer demo log, where the partial fill is command 603.
+A seller posts **10** lots. A buyer takes **4**. The seller reduces the
+remaining quantity by **2**. What should the replace callback report?
 
-<img src="docs/assets/architecture.svg" width="960" alt="A JSONL log feeds a reference engine and a candidate. The comparator reports the first difference. Built-in cases can be reduced. Recovery and load tests reuse the log." />
+| [Liquibook #32](https://github.com/enewhuis/liquibook/issues/32) | Before the amendment | After |
+| --- | ---: | ---: |
+| Parent revision | 10 | 8 |
+| Fixed revision | **6** | **4** |
 
-| Task | What to inspect |
-| --- | --- |
-| [Replay a log](docs/jsonl.md) | Logical time, cancellations and retries under the [matching rules](docs/session.md) |
-| [Compare engines](docs/compare.md) | Expected and actual values, trade by trade or order by order |
-| [Explain a difference](docs/verification-report.md) | First queue change, first changed fill and stability across fresh runs |
-| [Shrink a failure](docs/shrink.md) | Surviving commands and original positions. [Pack and verify](docs/repro.md) an external case |
-| [Check a baseline](docs/regress.md) | Did the previous external build already disagree? |
-| [Generate cases](docs/fuzz.md) | Seeded order streams, matching properties and a replayable witness |
-| [Check crash recovery](docs/recovery-evidence.md) | Distinguish a cached fill in a retry response from a new execution |
-| [Connect a process](docs/adapter.md) | Responses from your engine and [market data snapshots and deltas](docs/adapter.md#market-data) |
-| [Test under load](bench/load.md#locate-periodic-stalls) | Recurring stalls by command position, sender lag and service time |
+[Reproduce the upstream fix](docs/liquibook-32.md) with the same native
+test against both revisions. Only the complete sequence distinguishes
+them. This checks the callback arguments. It makes no claim about extra fills.
 
-The portable core models one instrument per session with integer ticks, lots
-and price-time priority. External adapters, crash tests and scheduled load
-tests run on Linux. Use synthetic orders and trusted executables offline.
-External reduction, reproduction bundles and cross-version checks also
-require Linux. There is no live trading connection.
+The [standalone adapter](adapters/liquibook/README.md) also checks ordered fills
+against [six hand-calculated cases](tests/matching/README.md). It exposes trades
+only. The FIFO fault above belongs to MarketReplay’s teaching demo.
+
+[Run both checks on Linux](docs/build.md#optional-liquibook-checks)
 
 ## Connect an engine
 
@@ -157,35 +149,32 @@ Expect a match. The [integration walkthrough](examples/acceptance/README.md)
 also shows how to introduce a queue bug and test recovery using an
 [installed CLI](docs/build.md#install-the-cli).
 
-### Try a real engine
+## Architecture
 
-The [optional Liquibook checks](docs/build.md#optional-liquibook-checks)
-compare ordered fill callbacks with [six hand-checked cases](tests/matching/README.md).
-The adapter exposes trades only. Queue order remains unknown. The injected
-FIFO fault runs in a separate Python peer.
+The same JSONL log drives both engines. After each command, the comparator
+checks their outputs and stops at the first difference. The diagram follows
+the longer demo log, where the partial fill is command 603.
 
-In a [historical Liquibook case](docs/liquibook-32.md), an order for ten
-lots filled four, then shrank by two. The original callback reported
-**10 → 8**. The fix reported **6 → 4**. The experiment runs the same
-three actions against both upstream revisions and checks the callback
-arguments directly.
+<img src="docs/assets/architecture.svg" width="960" alt="A JSONL log feeds a reference engine and a candidate. The comparator reports the first difference. Shrink reproducible failures from built-in or external engines. Recovery and load tests reuse the log." />
 
-## Can the load test tell two slowdowns apart?
+| Task | What to inspect |
+| --- | --- |
+| [Replay a log](docs/jsonl.md) | Logical time, cancellations and retries under the [matching rules](docs/session.md) |
+| [Compare engines](docs/compare.md) | Expected and actual values, trade by trade or order by order |
+| [Explain a difference](docs/verification-report.md) | First queue change, first changed fill and stability across fresh runs |
+| [Shrink a failure](docs/shrink.md) | Surviving commands and original positions. [Pack and verify](docs/repro.md) an external case |
+| [Check a baseline](docs/regress.md) | Did the previous external build already disagree? |
+| [Generate cases](docs/fuzz.md) | Seeded order streams, matching properties and a replayable witness |
+| [Check crash recovery](docs/recovery-evidence.md) | Distinguish a cached fill in a retry response from a new execution |
+| [Connect a process](docs/adapter.md) | Responses from your engine and [market data snapshots and deltas](docs/adapter.md#market-data) |
+| [Test under load](bench/load.md#locate-periodic-stalls) | Recurring stalls by command position, sender lag and service time |
 
-In this v0.9.0 experiment, two injected delays cut throughput by nearly the
-same amount. The report distinguished the sender from the engine.
+**Scope.** The C++20 core runs on Linux and Windows. It models one instrument
+per session, integer ticks and lots, and price-time priority. External engines,
+reproduction bundles, recovery and scheduled load tests require Linux.
+Use trusted executables and synthetic orders offline.
 
-| Controlled change | Median throughput change | Pairs over threshold | Report |
-| --- | ---: | ---: | --- |
-| Same executable | 0.00% | 0/6 | No alarm |
-| Space sends at least 12 µs apart | −58.99% | 6/6 | Sender |
-| Add 12 µs to engine service time | −60.48% | 6/6 | Engine |
-
-Each run used 5,000 synthetic retry commands at a target of 200,000/s on a
-Linux Xeon D-1548 host. These figures measure sensitivity to injected delays.
-They do not establish peak capacity or a general false-positive rate.
-
-[Method](bench/load.md#controlled-experiments) · [Raw results](bench/results/load-090.json) · [Engine benchmarks](bench/README.md)
+[Load test controls](bench/load.md#controlled-experiments) · [Engine benchmarks](bench/README.md) · [Tagged versions](https://github.com/ceeeeb-hao/MarketReplay/tags)
 
 ---
 
