@@ -1,7 +1,9 @@
 # Frozen compatibility cases
 
-The opt-in [Liquibook #32 witness](../../docs/liquibook-32.md) checks
-upstream revisions separately. It is outside the frozen CLI fixtures.
+Two opt-in witnesses check upstream revisions separately from the frozen
+CLI fixtures. [Liquibook #32](../../docs/liquibook-32.md) checks quantities
+in a replace callback. [NautilusTrader #5429](../../docs/nautilus-5429.md)
+checks the publication order of an IOC fill and cancellation.
 
 The [CTest check](../history.cmake) pins these inputs and outputs by SHA-256.
 It runs without Git history or network access. JSONL output is tested byte

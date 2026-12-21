@@ -56,6 +56,12 @@ the expected differences and the recovery harness verifies zero duplicate
 trades. Use [the compatibility guide](compatibility.md) for version discovery,
 exit codes and migration.
 
+## Optional NautilusTrader check
+
+The [Lighter IOC witness](nautilus-5429.md) runs two pinned Rust revisions
+on Linux. It has a separate dependency preparation step and does not need
+the MarketReplay executable.
+
 ## Optional Liquibook checks
 
 On Linux, start with the CLI build above and a trusted full clone of

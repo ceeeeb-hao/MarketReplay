@@ -1,0 +1,14 @@
+{
+  "terminal_first": {
+    "parent": [["OrderCanceled"], ["OrderFilled"]],
+    "fixed": [[], ["OrderFilled", "OrderCanceled"]]
+  },
+  "fill_first": {
+    "parent": [["OrderFilled"], ["OrderCanceled"]],
+    "fixed": [["OrderFilled"], ["OrderCanceled"]]
+  },
+  "zero_fill": {
+    "parent": [["OrderCanceled"]],
+    "fixed": [["OrderCanceled"]]
+  }
+}

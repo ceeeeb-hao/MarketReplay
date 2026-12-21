@@ -1,0 +1,221 @@
+{
+  "features": "default",
+  "files": {
+    "expected.json": "2ab78a7d233125dc5dfca8723d7e4dcb4dcbb5b42a4ce18206daa2046bb5bda4",
+    "run.py": "d8c8d679efd1719eca60f6ac33ae6fb42d775a4614a3dcc611338ee3e2833869",
+    "verify.py": "4a0f084edf1ab19a2fb9281fe3507bf43d9142294ebc56e75af82db72a4a6a53",
+    "witness.rs": "e27d91fa76a3d2f6a0a1128467923047e3f380e6c772c2f9929fb61ac85dcdf1"
+  },
+  "flags": [
+    "test",
+    "--locked",
+    "--offline",
+    "-p",
+    "nautilus-lighter",
+    "--lib"
+  ],
+  "platform": [
+    "Linux",
+    "x86_64"
+  ],
+  "repeats": 3,
+  "trace_sha256": {
+    "fixed": "dd618fbfbc79a24dbaa56ef5ac57adca40b83e79431cedacc3336537139951c3",
+    "parent": "de4f71fb3912fda87aaef0185be0454e92cd224b5ab62509463ebd30e9345a16"
+  },
+  "traces": {
+    "fixed": [
+      {
+        "case": "terminal_first",
+        "input": {
+          "filled": "0.0400",
+          "kind": "terminal",
+          "venue_ms": 1777941383900
+        },
+        "published": [],
+        "step": 1
+      },
+      {
+        "case": "terminal_first",
+        "input": {
+          "id": 19209006902,
+          "kind": "trade",
+          "qty": "0.0400",
+          "venue_ms": 1777941383899
+        },
+        "published": [
+          {
+            "kind": "OrderFilled",
+            "qty": "0.0400",
+            "seq": 1,
+            "trade": "19209006902",
+            "venue_ns": 1777941383899000000
+          },
+          {
+            "kind": "OrderCanceled",
+            "seq": 2,
+            "venue_ns": 1777941383900000000
+          }
+        ],
+        "step": 2
+      },
+      {
+        "case": "fill_first",
+        "input": {
+          "id": 19209006902,
+          "kind": "trade",
+          "qty": "0.0400",
+          "venue_ms": 1777941383899
+        },
+        "published": [
+          {
+            "kind": "OrderFilled",
+            "qty": "0.0400",
+            "seq": 1,
+            "trade": "19209006902",
+            "venue_ns": 1777941383899000000
+          }
+        ],
+        "step": 1
+      },
+      {
+        "case": "fill_first",
+        "input": {
+          "filled": "0.0400",
+          "kind": "terminal",
+          "venue_ms": 1777941383900
+        },
+        "published": [
+          {
+            "kind": "OrderCanceled",
+            "seq": 2,
+            "venue_ns": 1777941383900000000
+          }
+        ],
+        "step": 2
+      },
+      {
+        "case": "zero_fill",
+        "input": {
+          "filled": "0",
+          "kind": "terminal",
+          "venue_ms": 1777941383900
+        },
+        "published": [
+          {
+            "kind": "OrderCanceled",
+            "seq": 1,
+            "venue_ns": 1777941383900000000
+          }
+        ],
+        "step": 1
+      }
+    ],
+    "parent": [
+      {
+        "case": "terminal_first",
+        "input": {
+          "filled": "0.0400",
+          "kind": "terminal",
+          "venue_ms": 1777941383900
+        },
+        "published": [
+          {
+            "kind": "OrderCanceled",
+            "seq": 1,
+            "venue_ns": 1777941383900000000
+          }
+        ],
+        "step": 1
+      },
+      {
+        "case": "terminal_first",
+        "input": {
+          "id": 19209006902,
+          "kind": "trade",
+          "qty": "0.0400",
+          "venue_ms": 1777941383899
+        },
+        "published": [
+          {
+            "kind": "OrderFilled",
+            "qty": "0.0400",
+            "seq": 2,
+            "trade": "19209006902",
+            "venue_ns": 1777941383899000000
+          }
+        ],
+        "step": 2
+      },
+      {
+        "case": "fill_first",
+        "input": {
+          "id": 19209006902,
+          "kind": "trade",
+          "qty": "0.0400",
+          "venue_ms": 1777941383899
+        },
+        "published": [
+          {
+            "kind": "OrderFilled",
+            "qty": "0.0400",
+            "seq": 1,
+            "trade": "19209006902",
+            "venue_ns": 1777941383899000000
+          }
+        ],
+        "step": 1
+      },
+      {
+        "case": "fill_first",
+        "input": {
+          "filled": "0.0400",
+          "kind": "terminal",
+          "venue_ms": 1777941383900
+        },
+        "published": [
+          {
+            "kind": "OrderCanceled",
+            "seq": 2,
+            "venue_ns": 1777941383900000000
+          }
+        ],
+        "step": 2
+      },
+      {
+        "case": "zero_fill",
+        "input": {
+          "filled": "0",
+          "kind": "terminal",
+          "venue_ms": 1777941383900
+        },
+        "published": [
+          {
+            "kind": "OrderCanceled",
+            "seq": 1,
+            "venue_ns": 1777941383900000000
+          }
+        ],
+        "step": 1
+      }
+    ]
+  },
+  "versions": {
+    "fixed": {
+      "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
+      "commit": "9015d9eb9fc7b2f8b36bc3cb94c5a2fdd05bdb4f",
+      "execution_sha256": "3c3a06cc45dbc58162092a8eff339907cfdebfaa3b08d3b2c1548cf0de7ae3a5",
+      "lock_sha256": "2f6455cd29bc2fedd98abea9f942d94752d506884508fb2f5b22f40aaf19f0d8",
+      "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+      "test_execution_sha256": "7095231b574e5ed38db7751385a305d61474c5ea8983b75176d04381adf7abb0"
+    },
+    "parent": {
+      "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
+      "commit": "6b845263548f7383bb081c5b146f9ce09aeeedb7",
+      "execution_sha256": "2a1a7698ab6f4f283fb64b9d1fba8e1d5ca0384885ddd43ec45357f4d37bd976",
+      "lock_sha256": "2f6455cd29bc2fedd98abea9f942d94752d506884508fb2f5b22f40aaf19f0d8",
+      "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+      "test_execution_sha256": "f3c7476d39e42cc3f9680d7dde28193a0d364b97d76f832dc26caa5af79e083d"
+    }
+  }
+}
