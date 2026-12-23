@@ -1,0 +1,17 @@
+{
+  "timing": "on_time",
+  "queue_ms": "0",
+  "eager": {
+    "issues": [],
+    "terminal_ms": "4",
+    "intent": "6",
+    "excess": "0"
+  },
+  "guarded": {
+    "issues": [],
+    "terminal_ms": "4",
+    "wait_ms": "0",
+    "intent": "6",
+    "excess": "0"
+  }
+}

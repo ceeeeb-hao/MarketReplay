@@ -1,0 +1,20 @@
+{
+  "timing": "ready_queue",
+  "queue_ms": "5",
+  "eager": {
+    "issues": [
+      "Q3",
+      "Q4"
+    ],
+    "terminal_ms": "4",
+    "intent": "10",
+    "excess": "4"
+  },
+  "guarded": {
+    "issues": [],
+    "terminal_ms": "7",
+    "wait_ms": "3",
+    "intent": "6",
+    "excess": "0"
+  }
+}

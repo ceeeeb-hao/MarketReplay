@@ -1,0 +1,2 @@
+{"event_id":"F","kind":"trade","run_id":"hand-A","order_key":{"venue":"sim","account":"test","session":"s1","order_id":"O1","generation":"1"},"source":"details","source_seq":"1","trade_id":"T1","qty":"4","work_id":"W1","send_ts":"0","recv_ts":"1","ready_ts":"1","start_ts":"1","end_ts":"2"}
+{"event_id":"T","kind":"terminal","run_id":"hand-A","order_key":{"venue":"sim","account":"test","session":"s1","order_id":"O1","generation":"1"},"source":"status","source_seq":"1","cumulative":"4","work_id":"W2","end_ts":"4"}

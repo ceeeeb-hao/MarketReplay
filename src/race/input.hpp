@@ -1,0 +1,39 @@
+#pragma once
+
+#include "replay.hpp"
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <vector>
+
+namespace marketreplay::race {
+using Json = nlohmann::json;
+using Number = std::uint64_t;
+using Maybe = std::optional<Number>;
+using Ledger = std::map<std::string, Number>;
+
+struct Message {
+    std::string kind, trade_id;
+    Maybe qty; // Per-trade quantity or the terminal's declared cumulative.
+};
+
+struct Frame {
+    Json event, choice;
+    Number at;
+    Message input;
+    std::optional<std::vector<Message>> published;
+};
+
+struct Scenario {
+    Json manifest;
+    Maybe target, filled;
+    std::optional<Ledger> facts;
+    std::vector<Frame> frames;
+};
+
+Number number(const Json& row, const std::string& key);
+Maybe optional_number(const Json& row, const std::string& key);
+Number add(Number left, Number right);
+Scenario load(const std::filesystem::path& directory, const std::string& consumer);
+} // namespace marketreplay::race

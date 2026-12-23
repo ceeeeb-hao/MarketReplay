@@ -10,6 +10,10 @@ concerns the execution adapter. The witness runs the real Rust dispatch
 functions in two revisions with the same constructed, typed inputs. It
 needs no exchange account, live feed or MarketReplay build.
 
+To check the saved drains with the CLI, see [order-event replay](order-events.md#replay-the-5429-witness).
+The recorded evidence covers publication order only. Replacement intents
+are tested separately with synthetic inputs.
+
 ## Read the first difference
 
 Each cell is a **fresh drain** of the adapter's execution channel after

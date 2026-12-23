@@ -22,7 +22,8 @@ option(MARKETREPLAY_BUILD_CLI "Build the JSONL command line tool" ON)
 if(MARKETREPLAY_BUILD_CLI)
     find_package(nlohmann_json 3.11 QUIET)
     add_library(replay_cli STATIC src/cli/log.cpp src/cli/compare.cpp src/cli/shrink.cpp
-        src/cli/feed.cpp src/cli/explain.cpp src/cli/digest.cpp src/cli/probe.cpp src/cli/fuzz.cpp)
+        src/cli/feed.cpp src/cli/explain.cpp src/cli/digest.cpp src/cli/probe.cpp src/cli/fuzz.cpp
+        src/race/input.cpp src/race/replay.cpp)
     target_compile_definitions(replay_cli PRIVATE MARKETREPLAY_VERSION="${PROJECT_VERSION}"
         MR_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
         MR_LEVEL_CACHE=$<BOOL:${MARKETREPLAY_CACHE_LEVEL}>)
@@ -50,6 +51,8 @@ if(MARKETREPLAY_BUILD_CLI)
     # benchmark executables remain development interfaces.
     install(TARGETS marketreplay RUNTIME DESTINATION bin)
     install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION share/marketreplay)
+    install(FILES docs/order-events.md DESTINATION share/marketreplay/docs)
+    install(DIRECTORY tests/race/fixtures/ DESTINATION share/marketreplay/examples/race)
     install(FILES examples/fifo.jsonl examples/session.jsonl DESTINATION share/marketreplay/examples)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         if(BUILD_SHARED_LIBS)
@@ -90,6 +93,11 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
     if(MARKETREPLAY_BUILD_CLI)
+        find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME race.replay COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/race/check.py $<TARGET_FILE:marketreplay>)
+        endif()
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
             add_test(NAME contract.install COMMAND ${Python3_EXECUTABLE} -B
