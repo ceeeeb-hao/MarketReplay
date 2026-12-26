@@ -65,10 +65,6 @@ Message message(const Json& row, bool output) {
     return {kind, {}, {}};
 }
 
-bool model(const std::string& name) {
-    return name == "eager/1" || name == "guarded/1" || name == "cautious/1";
-}
-
 void manifest(Scenario& s, const std::string& override_name) {
     auto& m = s.manifest;
     fields(m, {"schema", "run_id", "order_key", "origin", "mode", "unit", "clock", "contract",
@@ -90,13 +86,13 @@ void manifest(Scenario& s, const std::string& override_name) {
                     text(m, "clock") == "frame",
                 "recorded frames cannot run a model");
     } else {
-        require((mode == "synthetic" || mode == "counterfactual") && model(name) &&
+        require((mode == "synthetic" || mode == "counterfactual") && supported_consumer(name) &&
                     text(m, "clock") == "virtual-ms",
                 "unsupported model or clock");
         s.target = number(initial, "target");
         require(*s.target > 0, "zero target");
         if (!override_name.empty()) {
-            require(model(override_name), "unsupported consumer");
+            require(supported_consumer(override_name), "unsupported consumer");
             m["consumer"] = override_name;
         }
     }
@@ -125,6 +121,14 @@ void manifest(Scenario& s, const std::string& override_name) {
     }
 }
 } // namespace
+
+bool supported_consumer(const std::string& name) {
+    return name == "eager/1" || name == "guarded/1" || name == "cautious/1";
+}
+
+Json read_object(const std::filesystem::path& path) {
+    return read(path, false);
+}
 
 Number number(const Json& row, const std::string& key) {
     const auto str = text(row, key);

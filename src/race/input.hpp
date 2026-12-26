@@ -35,5 +35,8 @@ struct Scenario {
 Number number(const Json& row, const std::string& key);
 Maybe optional_number(const Json& row, const std::string& key);
 Number add(Number left, Number right);
+Json read_object(const std::filesystem::path& path);
+bool supported_consumer(const std::string& name);
 Scenario load(const std::filesystem::path& directory, const std::string& consumer);
+Json evaluate(const Scenario& scenario);
 } // namespace marketreplay::race

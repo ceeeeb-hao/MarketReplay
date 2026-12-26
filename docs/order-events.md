@@ -36,8 +36,9 @@ Only lifecycle observations distinguish B (`late_arrival`) and C
 policy pays 3 ms of extra wait in both. Reduce C's queue to 2 ms by setting
 `start_ts` to `"3"` and `end_ts` to `"4"`, mark mode `counterfactual` and
 schedule both events at 4. F then T avoids the failure, T then F still fails.
-B already has zero queue time. The tests exercise both ties. No order search
-or inference of a real scheduler is performed.
+B already has zero queue time. Try [Race Explorer](race-explorer.md) to
+enumerate the two choices and replay either path. The supplied-order command
+alone does no search.
 
 ## Directory contract · `order-events/1`
 

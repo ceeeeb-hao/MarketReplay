@@ -17,6 +17,9 @@ class Consumer {
   public:
     Consumer(std::string name, Number goal) : policy(std::move(name)), target(goal) {}
 
+    // Only a pending terminal can arm the scheduler's optional reconciliation timer.
+    bool waiting() const { return pending; }
+
     std::vector<Message> deliver(const Message& input) {
         std::vector<Message> out;
         if (input.kind == "trade") {

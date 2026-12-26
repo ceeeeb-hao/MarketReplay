@@ -1,6 +1,6 @@
 #include "log.hpp"
 #include "reader.hpp"
-#include "../race/replay.hpp"
+#include "race.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -26,7 +26,10 @@ using namespace marketreplay::cli;
 constexpr auto usage =
     "MarketReplay " MARKETREPLAY_VERSION " | offline matching engine verification\n"
     "marketreplay --help | --version [--json]\n"
-    "marketreplay race replay --case DIR [--consumer eager/1|guarded/1|cautious/1]\n"
+    "marketreplay race replay --case DIR [--consumer NAME] [--trace FILE]\n"
+    "marketreplay race explore --case DIR [--consumer eager/1|guarded/1|cautious/1]\n"
+    "    [--mode fixed [--timer-ms N] | --mode partial --exchange F,T] [--dir NEW_DIR]\n"
+    "    [--max-events N] [--max-depth N] [--max-schedules N] [--timeout-ms N]\n"
     "marketreplay fuzz --dir NEW_DIR [--seed N] [--scenarios N] [--max-events N] "
     "[--profile limit|retry] [--mode full|trades] [--candidate indexed] [--shrink]\n"
     "marketreplay feed --input FILE [--drop-at N] [--output FILE]\n"
@@ -404,14 +407,7 @@ int main(int argc, char** argv) {
     }
     if (action == "race") {
         try {
-            if ((argc != 5 && argc != 7) || std::string_view(argv[2]) != "replay" ||
-                std::string_view(argv[3]) != "--case" || !*argv[4] ||
-                (argc == 7 && (std::string_view(argv[5]) != "--consumer" || !*argv[6])))
-                throw std::invalid_argument("usage: race replay --case DIR [--consumer NAME]");
-            auto report = marketreplay::race::replay(argv[4], argc == 7 ? argv[6] : "");
-            std::cout << report.dump(2) << '\n' << std::flush;
-            if (!std::cout) return 3;
-            return report.at("observation") == "no_violation_in_scope" ? 0 : 1;
+            return marketreplay::cli::race_command(argc, argv);
         } catch (const std::invalid_argument& e) {
             std::cerr << "race input: " << e.what() << '\n';
             return 2;

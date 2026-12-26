@@ -216,7 +216,11 @@ Json timing(const Frame& frame, Maybe terminal) {
 } // namespace
 
 Json replay(const std::filesystem::path& directory, const std::string& consumer) {
-    const auto s = load(directory, consumer);
+    return evaluate(load(directory, consumer));
+}
+
+Json evaluate(const Scenario& s) {
+    const bool logical = s.manifest.at("clock") == "logical-step";
     Observer observer(s);
     std::optional<Consumer> model;
     if (s.target) model.emplace(s.manifest.at("consumer").get<std::string>(), *s.target);
@@ -237,7 +241,10 @@ Json replay(const std::filesystem::path& directory, const std::string& consumer)
                 }
                 observer.where["action"] = to_string(actions.size() + 1);
                 auto action = observer.apply(output, f.at);
-                if (model) action["publish_ts"] = to_string(f.at);
+                if (logical)
+                    action.erase("wait");
+                else if (model)
+                    action["publish_ts"] = to_string(f.at);
                 actions.push_back(std::move(action));
             }
         } else {
@@ -248,7 +255,7 @@ Json replay(const std::filesystem::path& directory, const std::string& consumer)
     }
     // Only the post-run diagnostic sees the complete schedule.
     for (std::size_t i = 0; i < s.frames.size(); ++i)
-        if (s.frames[i].input.kind == "trade")
+        if (!logical && s.frames[i].input.kind == "trade")
             timeline[i]["timing"] = timing(s.frames[i], observer.terminal_at);
     return observer.report(std::move(timeline));
 }
