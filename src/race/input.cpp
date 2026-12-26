@@ -178,14 +178,14 @@ Scenario parse_scenario(Json data, const Json& rows, const Json& choices,
             require(src.is_string() && src != "" && fifo.emplace(src.get<std::string>(), 0).second,
                     "invalid FIFO source");
     }
-    std::map<std::string, Json> events;
+    std::map<std::string, std::size_t> events;
     std::set<std::pair<std::string, Number>> sequence;
     for (const auto& e : rows) {
         fields(e, {"event_id", "run_id", "order_key", "source", "source_seq", "work_id", "kind",
                    "role", "requires", "trade_id", "qty", "cumulative", "send_ts", "recv_ts",
                    "ready_ts", "start_ts", "end_ts", "venue_ns", "published"});
         const auto id = text(e, "event_id");
-        require(events.emplace(id, e).second, "duplicate event " + id);
+        require(events.emplace(id, events.size()).second, "duplicate event " + id);
         const bool context = e.at("kind") == "context";
         if (context) {
             require(!recorded, "recorded frames cannot be context");
@@ -205,7 +205,7 @@ Scenario parse_scenario(Json data, const Json& rows, const Json& choices,
         fields(choice, {"event_id", "at", "tie"});
         const auto id = text(choice, "event_id");
         require(events.contains(id) && !done.contains(id), "unknown or repeated choice " + id);
-        const auto& e = events.at(id);
+        const auto& e = rows.at(events.at(id));
         const auto at = number(choice, "at");
         if (logical)
             require(at == done.size() + 1 && e.at("kind") != "timeout",
@@ -241,6 +241,7 @@ Scenario parse_scenario(Json data, const Json& rows, const Json& choices,
         }
         require(!e.contains("end_ts") || last == at, "end_ts differs from choice");
         Frame f{e, choice, at, message(e, false), {}};
+        f.line = events.at(id) + 1;
         require(recorded || !e.contains("published"), "synthetic outputs are computed");
         if (recorded) {
             require(f.input.kind != "timeout" && at == done.size() + 1 &&

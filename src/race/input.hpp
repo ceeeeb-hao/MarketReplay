@@ -23,6 +23,7 @@ struct Frame {
     Number at;
     Message input;
     std::optional<std::vector<Message>> published;
+    std::size_t line = 0; // Source JSONL line, independent of callback order.
 };
 
 struct Scenario {

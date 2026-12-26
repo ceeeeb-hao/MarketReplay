@@ -1,0 +1,4 @@
+#pragma once
+namespace marketreplay::race {
+constexpr char viewer[] = R"mrviewer(@REPORT_HTML@)mrviewer";
+}

@@ -61,6 +61,11 @@ exit 2 and execution errors exit 3.
 
 ## Transfer the entire directory
 
+To include a bilingual [offline review](race-report.md), run
+`marketreplay race report --case small --dir small/review`. Only the
+original bundle files are covered by the manifest. The review is a
+separate derived view of the reduced schedule.
+
 | Files | What to inspect |
 | --- | --- |
 | `case.json`, `events.jsonl`, `schedule.jsonl` | Standalone input and consumer configuration |

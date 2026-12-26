@@ -5,6 +5,9 @@ A trade detail and the terminal cumulative describe the same fill. Only details
 credit the consumer. This command runs offline and never submits an order.
 Its inputs are separate from matching log format 1 and adapter protocol 1.
 
+Use the [offline review](race-report.md) to compare B and C interactively,
+inspect missing measurements and replay both orders at a tie.
+
 ## Run the hand calculation
 
 From the repository root with a CLI build in `build`, try both commands.

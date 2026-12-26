@@ -1,0 +1,1060 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>MarketReplay · 订单复盘 / Order review</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --ink: #15243d;
+        --muted: #536581;
+        --line: #dce3eb;
+        --blue: #2455bf;
+        --teal: #007968;
+        --red: #bd352f;
+        --pale: #edf3ff;
+        --violet: #6750a4;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: #f3f6fa;
+        font:
+          15px/1.55 'Segoe UI',
+          'Microsoft YaHei UI',
+          'PingFang SC',
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 7px 13px;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 14px;
+      }
+      button:hover,
+      select:hover {
+        border-color: var(--blue);
+        color: var(--blue);
+      }
+      :focus-visible {
+        outline: 3px solid #c17b08;
+        outline-offset: 3px;
+      }
+      h1,
+      h2,
+      h3,
+      p,
+      dl,
+      dd {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(26px, 2.45vw, 37px);
+        letter-spacing: -0.035em;
+        line-height: 1.25;
+        margin: 9px 0;
+      }
+      h2 {
+        font-size: 20px;
+        letter-spacing: -0.02em;
+      }
+      h3 {
+        font-size: 16px;
+      }
+      small,
+      .small {
+        font-size: 13px;
+      }
+      p,
+      small,
+      dt,
+      .muted {
+        color: var(--muted);
+      }
+      b,
+      strong {
+        font-weight: 650;
+      }
+      header {
+        background: #12243f;
+        color: white;
+      }
+      .bar,
+      main {
+        max-width: 1264px;
+        margin: auto;
+        padding: 0 32px;
+      }
+      .bar,
+      .flex,
+      .between,
+      .switches,
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .flex,
+      .between,
+      .switches {
+        flex-wrap: wrap;
+      }
+      .between,
+      .bar {
+        justify-content: space-between;
+      }
+      .bar {
+        min-height: 64px;
+      }
+      .brand {
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: -0.6px;
+        gap: 9px;
+      }
+      .brand span {
+        font-size: 14px;
+        letter-spacing: 0;
+        color: #ccd9ed;
+        font-weight: 500;
+        border-left: 1px solid #435471;
+        padding-left: 17px;
+        margin-left: 10px;
+      }
+      header button {
+        background: none;
+        color: #edf3ff;
+        border-color: #536682;
+      }
+      header button:hover {
+        color: white;
+        border-color: white;
+      }
+      .switches {
+        margin: 23px 0 16px;
+        justify-content: space-between;
+      }
+      .group {
+        display: inline-flex;
+        align-items: center;
+        background: #e4eaf2;
+        border-radius: 9px;
+        padding: 4px;
+        gap: 2px;
+      }
+      .group button {
+        border-color: transparent;
+        background: none;
+        color: #485d78;
+        padding: 6px 16px;
+      }
+      .group button[aria-pressed='true'] {
+        background: white;
+        color: var(--blue);
+        box-shadow: 0 1px 4px #30436721;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+        border-radius: 6px;
+        background: var(--pale);
+        color: var(--blue);
+        padding: 4px 9px;
+        font-weight: 600;
+      }
+      .badge:before {
+        content: '';
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .bad {
+        color: var(--red);
+      }
+      .ok {
+        color: var(--teal);
+      }
+      section {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        margin-bottom: 17px;
+        overflow: hidden;
+      }
+      .overview {
+        display: grid;
+        grid-template-columns: 1fr 1.13fr;
+        align-items: center;
+      }
+      .intro,
+      .compare,
+      .pad {
+        padding: 23px 27px;
+      }
+      .intro p {
+        max-width: 56ch;
+      }
+      .intro .flex {
+        margin-top: 16px;
+        gap: 8px;
+      }
+      .jump {
+        padding: 7px 11px;
+        color: var(--red);
+        border-color: #f2cbc8;
+        background: #fff7f5;
+      }
+      .jump[aria-pressed='true'] {
+        border-color: var(--red);
+      }
+      .compare {
+        border-left: 1px solid var(--line);
+        margin: 20px 0;
+        padding-block: 1px;
+      }
+      .meter {
+        display: flex;
+        height: 15px;
+        border-radius: 4px;
+        overflow: hidden;
+        background: #eef2f7;
+        margin: 6px 0 11px;
+      }
+      .meter i {
+        background: #10897c;
+      }
+      .meter i:nth-child(2) {
+        background: #456fd3;
+      }
+      .meter i:nth-child(3) {
+        background: repeating-linear-gradient(-55deg, #dd554d 0 4px, #f58c7b 4px 7px);
+      }
+      .key {
+        display: inline-flex;
+        gap: 7px;
+        align-items: center;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .key:before {
+        content: '';
+        width: 11px;
+        height: 11px;
+        border-radius: 3px;
+        background: var(--c);
+      }
+      .compact {
+        font-size: 14px;
+      }
+      .stat {
+        font-size: 18px;
+        letter-spacing: -0.3px;
+      }
+      .strip {
+        background: #f8fafd;
+        padding: 12px 27px;
+        border-top: 1px solid var(--line);
+      }
+      .trace {
+        display: grid;
+        grid-template-columns: minmax(0, 2.3fr) minmax(310px, 1fr);
+      }
+      .plot {
+        padding: 22px 24px 19px;
+        min-width: 0;
+      }
+      aside {
+        background: #fbfcfe;
+        border-left: 1px solid var(--line);
+        padding: 22px;
+        min-width: 0;
+      }
+      .plot .between {
+        margin-bottom: 12px;
+      }
+      input {
+        accent-color: var(--blue);
+      }
+      label {
+        display: flex;
+        gap: 7px;
+        align-items: center;
+        cursor: pointer;
+        font-size: 14px;
+      }
+      input[type='checkbox'] {
+        width: 17px;
+        height: 17px;
+      }
+      .track {
+        display: grid;
+        grid-template-columns: 90px 1fr;
+        align-items: center;
+        min-height: 54px;
+        border-top: 1px solid #e5eaf1;
+      }
+      .track > b {
+        font-size: 14px;
+      }
+      .rail {
+        position: relative;
+        margin: 0 22px;
+        height: 100%;
+        min-height: inherit;
+      }
+      .ruler {
+        min-height: 30px;
+        border: 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .tick,
+      .line {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        border-left: 1px dashed #e1e7f0;
+      }
+      .line {
+        border-color: #df7771;
+        z-index: 1;
+        pointer-events: none;
+      }
+      .tick span {
+        position: absolute;
+        transform: translate(-50%, 0);
+        background: white;
+        white-space: nowrap;
+      }
+      .seg,
+      .dot {
+        position: absolute;
+        top: 50%;
+        height: 26px;
+        padding: 0;
+        border-radius: 5px;
+        transform: translateY(-50%);
+        font-size: 13px;
+        z-index: 2;
+        white-space: nowrap;
+        overflow: hidden;
+        border: none;
+      }
+      .seg {
+        background: #d7e7ff;
+        color: #164999;
+        border-left: 3px solid #4679da;
+      }
+      .seg.wait {
+        background: repeating-linear-gradient(-55deg, #f0e9ff 0 5px, #eae2fc 5px 9px);
+        color: #563094;
+        border-color: #8660ce;
+      }
+      .seg.service {
+        background: #cff3ea;
+        color: #00635a;
+        border-color: #1e9e8c;
+      }
+      .dot {
+        transform: translate(-50%, -50%);
+        width: auto;
+        min-width: 27px;
+        border-radius: 14px;
+        background: #223d64;
+        color: white;
+        padding: 0 7px;
+        z-index: 3;
+      }
+      .dot.alert {
+        background: var(--red);
+      }
+      .dot.end {
+        transform: translate(-100%, -50%);
+      }
+      .dot.start {
+        transform: translateY(-50%);
+      }
+      .seg:hover,
+      .dot:hover {
+        outline: 2px solid var(--blue);
+        outline-offset: 2px;
+      }
+      .dot:hover {
+        color: white;
+      }
+      .note {
+        background: #f0f5fe;
+        border-radius: 9px;
+        padding: 12px 16px;
+        margin-top: 12px;
+        color: #29466b;
+        font-size: 14px;
+      }
+      .note strong {
+        display: block;
+        margin-bottom: 2px;
+        color: #153766;
+      }
+      .chips {
+        display: flex;
+        overflow: auto;
+        gap: 6px;
+        padding: 5px 4px 10px;
+        margin: 10px -4px 0;
+      }
+      .chips button {
+        white-space: nowrap;
+        padding: 5px 10px;
+        font-size: 13px;
+      }
+      .lab button[aria-pressed='true'],
+      .chips [aria-pressed='true'] {
+        color: white;
+        background: var(--blue);
+        border-color: var(--blue);
+      }
+      dl {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 6px 10px;
+        font-size: 14px;
+        margin: 10px 0;
+      }
+      dd {
+        text-align: right;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      aside h3 {
+        margin-top: 5px;
+      }
+      aside .call {
+        margin-top: 14px;
+        border-top: 1px solid var(--line);
+        padding-top: 12px;
+        font-size: 14px;
+      }
+      .focus {
+        background: #ffebe6;
+        padding: 5px 8px;
+        color: #a52825;
+        border-radius: 6px;
+        margin-top: 5px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 26px;
+      }
+      .lab {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 24px;
+        align-items: center;
+      }
+      .lab p {
+        font-size: 14px;
+        margin-top: 6px;
+      }
+      input[type='range'] {
+        width: 100%;
+        margin: 12px 0 3px;
+      }
+      details {
+        padding: 15px 26px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 600;
+      }
+      details p,
+      details .grid {
+        margin: 12px 0;
+      }
+      code,
+      pre {
+        font-family: Consolas, monospace;
+        font-size: 13px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      code {
+        display: block;
+        background: #edf2f8;
+        padding: 10px 14px;
+        border-radius: 6px;
+      }
+      footer {
+        text-align: center;
+        color: var(--muted);
+        font-size: 13px;
+        padding: 6px 0 28px;
+      }
+      @media (max-width: 940px) {
+        .trace,
+        .overview {
+          grid-template-columns: 1fr;
+        }
+        .compare,
+        aside {
+          border: 0;
+          border-top: 1px solid var(--line);
+        }
+        .compare {
+          margin: 0;
+          padding: 18px 25px;
+        }
+        .bar,
+        main {
+          padding: 0 18px;
+        }
+      }
+      @media (max-width: 620px) {
+        body {
+          font-size: 14px;
+        }
+        .bar,
+        main {
+          padding: 0 10px;
+        }
+        .bar {
+          min-height: 56px;
+        }
+        .brand {
+          font-size: 17px;
+        }
+        .brand span,
+        header .print {
+          display: none;
+        }
+        .intro,
+        .compare,
+        .plot,
+        aside,
+        .pad,
+        details,
+        .strip {
+          padding: 16px;
+        }
+        .group button {
+          padding: 6px 10px;
+        }
+        .switches {
+          margin: 13px 0;
+        }
+        .track {
+          grid-template-columns: 66px 1fr;
+        }
+        .track > b {
+          font-size: 12px;
+        }
+        .rail {
+          margin: 0 14px;
+        }
+        .grid,
+        .lab {
+          grid-template-columns: 1fr;
+          gap: 10px;
+        }
+        .seg {
+          font-size: 11px;
+        }
+        .jump {
+          font-size: 12px;
+        }
+        .stat {
+          font-size: 16px;
+        }
+        .compare .flex {
+          gap: 8px;
+        }
+        .dot {
+          font-size: 12px;
+        }
+        .ruler {
+          font-size: 10px;
+        }
+        h2 {
+          font-size: 18px;
+        }
+      }
+      @media print {
+        * {
+          print-color-adjust: exact;
+        }
+        body {
+          background: white;
+        }
+        .bar button,
+        .switches button,
+        .lab input {
+          display: none;
+        }
+        section {
+          break-inside: avoid;
+        }
+        .chips {
+          flex-wrap: wrap;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <div class="brand">
+          <svg
+            aria-hidden="true"
+            width="32"
+            height="30"
+            viewBox="0 0 32 30"
+            fill="none"
+            stroke-width="4"
+            stroke-linejoin="round"
+          >
+            <path stroke="#77b6ff" d="M2 25V8l9 10 9-13v17" />
+            <path stroke="#5addc2" d="M10 25h12a7 7 0 0 0 0-14h-1M14 20l-5 5 5 4" />
+          </svg>
+          MarketReplay<span id="title"></span>
+        </div>
+        <div class="flex"><button id="print" class="print"></button><button id="lang"></button></div>
+      </div>
+    </header>
+    <noscript>
+      <pre><!--summary--></pre>
+    </noscript>
+    <main id="app"></main>
+    <script type="application/json" id="data">
+      <!--data-->
+    </script>
+    <script>
+      'use strict';
+      const $ = (id) => document.getElementById(id);
+      const data = JSON.parse($('data').textContent);
+      let en = !navigator.language.startsWith('zh'),
+        slot = 0,
+        chosen = -1,
+        picked = '',
+        anchor = '',
+        blind = false;
+      const L = (zh, eng) => (en ? eng : zh);
+      const esc = (s) =>
+        String(s ?? '—')
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;');
+      const status = (k) =>
+        ({
+          violation: L('发现违规', 'Violation'),
+          inconclusive: L('信息不足', 'Inconclusive'),
+          no_violation_in_scope: L('范围内未见违规', 'No violation in scope'),
+        })[k];
+      const kind = (k) =>
+        ({
+          trade: L('成交明细', 'Fill detail'),
+          terminal: L('终态', 'Terminal'),
+          intent: L('补单意图', 'Intent'),
+          context: L('关联回调', 'Context'),
+          timeout: L('超时', 'Timeout'),
+          reconcile: L('对账', 'Reconcile'),
+        })[k];
+      const unit = (c) => (['lot', 'lots'].includes(c.unit) ? L('手', 'lots') : esc(c.unit));
+      const mode = (m) =>
+        ({
+          synthetic: L('受控重放', 'Controlled replay'),
+          counterfactual: L('假设实验', 'What-if'),
+          recorded: L('已观测', 'Observed'),
+        })[m];
+      const time = (c, v) =>
+        v == null
+          ? '—'
+          : c.clock === 'virtual-ms'
+            ? v + ' ms'
+            : (c.clock === 'frame' ? L('帧 ', 'Frame ') : L('步 ', 'Step ')) + v;
+      const kv = (items) =>
+        '<dl>' + items.map(([k, v]) => '<dt>' + k + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl>';
+      const button = (id, text, active, cls = '') =>
+        `<button id="${id}" class="${cls}" aria-pressed="${active}">${text}</button>`;
+      const key = (color, t) => `<span class="key" style="--c:${color}">${t}</span>`;
+      const first = (p, q) => p.issues.find((x) => x.check === q && x.id);
+      function controls(c, v) {
+        const pair = data.cases.length === 2;
+        const names = data.cases.map((x, i) => x.example ?? String(i + 1));
+        if (names[0] === names[1]) names.splice(0, 2, '1', '2');
+        return `<div class="switches"><div class="flex">${
+          pair
+            ? '<div class="group">' +
+              data.cases
+                .map((item, i) => button('case' + i, L('场景 ', 'Case ') + names[i], i === slot))
+                .join('') +
+              '</div>'
+            : ''
+        }
+    <span class="badge">${mode(chosen >= 0 ? 'counterfactual' : c.mode)}</span>
+    <span class="muted compact">${c.consumer}</span></div>
+    <span class="muted compact">${c.bundle ? L('已校验复现包', 'Verified bundle') + ' · ' : ''}${c.original_count === c.count ? '' : c.original_count + ' → '}${c.count}
+    ${L('条回调', 'callbacks')} · ${c.scope.join(' / ')} · ${c.clock === 'virtual-ms' ? L('虚拟时钟', 'Virtual clock') : c.clock}</span></div>`;
+      }
+      function summary(c, v) {
+        const p = v.primary,
+          g = v.control,
+          qty = unit(c),
+          has = p.excess != null && p.excess !== '0';
+        const headline = has
+          ? L('预计多补 ' + p.excess + ' ' + qty, 'Excess intent of ' + p.excess + ' ' + qty)
+          : first(p, 'Q3')
+            ? L('终态发布时成交未对齐', 'Unaligned terminal publication')
+            : status(p.observation);
+        const sentence =
+          p.notify != null && p.known != null && c.target != null && c.limit != null
+            ? L(
+                `目标 ${c.target} ${qty}，实际已成交 ${c.filled} ${qty}。${time(c, p.notify)} 通知策略时，已知成交 ${p.known} ${qty}。`,
+                `Target ${c.target} ${qty}, ${c.filled} filled. At ${time(c, p.notify)}, the strategy knew about ${p.known} ${qty}.`,
+              )
+            : L(
+                '仅展示有记录的决策。缺失数据用横线表示。',
+                'Only observed decisions are shown. Dashes indicate missing evidence.',
+              );
+        const jumps = ['Q3', 'Q4']
+          .filter((q) => first(p, q))
+          .map((q) =>
+            button(
+              'jump' + q,
+              q +
+                '　' +
+                (q === 'Q3'
+                  ? L('首处发布违规', 'First publication failure')
+                  : L('首个业务后果', 'First excess intent')) +
+                ' ↘',
+              anchor === q,
+              'jump',
+            ),
+          )
+          .join('');
+        const legend =
+          key('#10897c', L('实际成交 ', 'Filled ') + esc(c.filled)) +
+          key('#456fd3', L('允许补 ', 'Allowed ') + esc(c.limit)) +
+          key('#dd554d', L('多拟补 ', 'Excess ') + esc(p.excess));
+        // Scale precomputed amounts for presentation only. All verdicts come from C++.
+        const scale = Math.max(
+          ...[p, g].filter(Boolean).map((d) => Number(c.filled) + Number(d.intended)),
+          Number(c.target),
+          1,
+        );
+        function bar(r, name) {
+          if (!r) return '';
+          const segments = [
+            Number(c.filled),
+            Math.max(0, Number(r.intended) - Number(r.excess)),
+            Number(r.excess),
+          ];
+          return `<div class="between compact"><b>${name}</b><span>${L('拟补', 'Intent')} <strong class="stat ${r.excess && r.excess !== '0' ? 'bad' : ''}">${esc(r.intended)}</strong> ${qty}</span></div>
+    <div class="meter" aria-hidden="true">${r.excess == null ? '' : segments.map((n) => '<i style="width:' + (100 * n) / scale + '%"></i>').join('')}</div>`;
+        }
+        return `<section><div class="overview"><div class="intro">
+    <strong class="${p.observation === 'violation' ? 'bad' : p.observation === 'inconclusive' ? 'muted' : 'ok'} compact">${status(p.observation)}</strong>
+    <h1>${headline}</h1><p>${sentence}</p><div class="flex">${jumps}</div></div>
+    <div class="compare">${
+      g
+        ? bar(p, c.consumer) + bar(g, 'guarded/1') + '<div class="flex">' + legend + '</div>'
+        : '<h3>' +
+          L('历史排空记录 · 只读', 'Historical drains · read only') +
+          '</h3>' +
+          kv([
+            [L('已知成交', 'Known'), p.known],
+            [L('数量单位', 'Unit'), qty],
+            [L('补单意图', 'Intent'), p.intended],
+          ])
+    }</div></div>
+    <div class="strip between compact"><span>${g ? L('保护版', 'Guarded') + '　' + status(g.observation) + '　' + (g.notify == null ? L('未通知', 'No notification') : time(c, g.notify) + ' ' + L('通知', 'notification')) + (g.wait != null ? L('，等待 ', ' · waited ') + g.wait + ' ms' : '') : L('没有策略观测，无法判断补单。', 'No strategy observation. Intent is unknown.')}</span>
+    <small>${L('仅复盘，不向市场发单。', 'Offline review. No orders submitted.')}</small></div></section>`;
+      }
+      function evidence(f, hidden) {
+        const t = f?.timing;
+        if (hidden || !t || t.pattern === 'unknown')
+          return L(
+            '无法区分消息晚到与执行器排队。仅凭回调顺序无法确定等待发生在哪里。',
+            'Indistinguishable. Callback order alone cannot separate late delivery from executor queueing.',
+          );
+        const desc = {
+          late_arrival: L('明细在终态之后才收到。', 'The fill arrived after the terminal.'),
+          ready_queue: L(
+            '明细在终态前已就绪，之后才开始执行。',
+            'The fill was ready before the terminal but started afterwards.',
+          ),
+          on_time: L('明细在终态前处理完毕。', 'The fill completed before the terminal.'),
+          tie: L('明细与终态同刻，先后顺序会影响可见状态。', 'Equal timestamps. Check which callback ran first.'),
+        };
+        return (
+          desc[t.pattern] +
+          ' ' +
+          (t.transit_ms == null
+            ? L('缺发出或接收点，无法计算收发间隔。', 'Missing send or receipt time. Transit unknown.')
+            : L('发出至接收 ', 'Send to receipt ') + t.transit_ms + L(' ms，', ' ms. ')) +
+          (t.queue_ms == null ? '' : L('就绪至执行 ', 'Ready to start ') + t.queue_ms + L(' ms。', ' ms.'))
+        );
+      }
+      function chart(c, v, row) {
+        const f = row.kind === 'trade' ? row : v.rows.find((r) => r.kind === 'trade'),
+          t = v.rows.find((r) => r.kind === 'terminal');
+        const p = v.primary,
+          g = v.control;
+        const max = Math.max(...v.rows.map((r) => Number(r.at)), 1);
+        const pct = (n) => (Number(n) * 100) / max;
+        const divisions = max <= 8 ? max : 4;
+        const grid = (labels) =>
+          Array.from(
+            { length: divisions + 1 },
+            (_, i) =>
+              `<div class="tick" style="left:${(i * 100) / divisions}%">${labels ? '<span>' + Number(((max * i) / divisions).toPrecision(3)) + '</span>' : ''}</div>`,
+          ).join('');
+        const rail = (name, buttons, axis = false) =>
+          `<div class="track ${axis ? 'ruler' : ''}"><b>${name}</b><div class="rail">${grid(axis)}${t && !axis ? '<div class="line" style="left:' + pct(t.at) + '%"></div>' : ''}${buttons}</div></div>`;
+        function dot(r, txt, cls = '') {
+          if (!r) return '';
+          const pos = pct(r.at);
+          return `<button data-row="${r.id}" title="${r.id} · ${time(c, r.at)}" class="dot ${cls} ${pos > 78 ? 'end' : pos < 18 ? 'start' : ''}" style="left:${pos}%">${txt}</button>`;
+        }
+        function segment(a, b, cls, name, duration) {
+          if (blind || a == null || b == null || a === b) return '';
+          const w = pct(b) - pct(a);
+          const label = name + ' ' + duration + ' ms';
+          return `<button data-row="${f.id}" class="seg ${cls}" title="${label}" aria-label="${label}" style="left:${pct(a)}%;width:${w}%">${w > 43 ? label : w > 10 ? (innerWidth > 620 ? label : duration) : ''}</button>`;
+        }
+        const transport = f
+          ? segment(f.send_ts, f.recv_ts, '', L('收发间隔', 'Transit'), f.timing?.transit_ms)
+          : '';
+        const execution = f
+          ? segment(f.ready_ts, f.start_ts, 'wait', L('排队', 'Queue'), f.timing?.queue_ms) +
+            segment(f.start_ts, f.end_ts, 'service', L('执行', 'Run'), f.timing?.service_ms)
+          : '';
+        const atDecision = (r) => (r?.event ? v.rows.find((x) => x.id === r.event) : null);
+        const mark = atDecision(p),
+          safe = atDecision(g);
+        const main = dot(
+          mark,
+          g ? L('拟补 ', 'Intent ') + p.intended : L('发布', 'Publish'),
+          p.observation === 'violation' ? 'alert' : '',
+        );
+        const extra =
+          safe && mark && pct(safe.at) - pct(mark.at) > (innerWidth < 370 ? 50 : 34)
+            ? dot(safe, L('保护 ', 'Guard ') + g.intended)
+            : '';
+        return `<div class="plot"><div class="between"><h2>${L('回调时间线', 'Callback timeline')}</h2>
+    ${c.clock === 'virtual-ms' ? '<label><input type="checkbox" id="blind" ' + (blind ? 'checked' : '') + '>' + L('只看回调', 'Callbacks only') + '</label>' : ''}</div>
+    ${rail(c.clock === 'virtual-ms' ? 'ms' : c.clock === 'frame' ? L('帧', 'Frame') : L('逻辑步', 'Step'), '', true)}
+    ${rail(L('订单事实', 'Order'), dot(t, L('终态 ', 'Terminal ') + esc(t?.cumulative)))}
+    ${rail(L('回报通道', 'Delivery'), transport || dot(f, L('明细回调', 'Fill callback')))}
+    ${rail(L('执行器', 'Executor'), execution || dot(f, L('回调', 'Callback')))}
+    ${rail(L('策略', 'Strategy'), main + extra)}
+    <div class="note"><strong>${f ? f.id + ' · ' : ''}${L('等待发生在哪里？', 'Where did the wait happen?')}</strong>${evidence(f, blind)}</div>
+    ${
+      !blind && f && c.clock === 'virtual-ms'
+        ? '<details style="padding:10px 0 0"><summary id="points">' +
+          L('查看明细回调的观测点', 'Inspect fill timestamps') +
+          '</summary>' +
+          kv(
+            [
+              ['send', f.send_ts],
+              ['receive', f.recv_ts],
+              ['ready', f.ready_ts],
+              ['start', f.start_ts],
+              ['end', f.end_ts],
+            ].map(([k, a], i) => [L(['发出', '接收', '就绪', '开始', '完成'][i], k), time(c, a)]),
+          ) +
+          '</details>'
+        : ''
+    }
+    </div>`;
+      }
+      function inspect(c, v, row) {
+        function state(r, label) {
+          if (!r) return '';
+          const pair = (k) => esc(r.before[k]) + ' → ' + esc(r.after[k]);
+          return `<div class="call"><b>${label}</b>　${r.actions?.map(kind).join(' · ') || (r.actions ? L('无输出', 'No output') : L('缺记录', 'Unobserved'))}
+    <div class="muted">${L('已知 ', 'Known ')}${pair('known')}${v.control ? '　' + L('拟补 ', 'Intent ') + pair('intended') : ''}</div></div>`;
+        }
+        const events = v.rows
+          .map((r, i) => button('row' + i, r.id + ' · ' + kind(r.kind), row.id === r.id))
+          .join('');
+        return `<aside id="detail" tabindex="-1">
+    <div class="between"><h2>${L('事件详情', 'Event details')}</h2><b>${time(c, row.at)}</b></div>
+    <div class="chips">${events}</div>
+    ${kv([
+      [L('消息 / 同刻序号', 'Message / tie'), row.id + ' / ' + row.tie],
+      [L('文件行 / 原调度', 'File line / original'), row.line + ' / ' + row.original],
+      [L('前驱', 'Prerequisites'), row.requires.join(', ') || '—'],
+      [L('工作项', 'Work ID'), row.work],
+      ...(row.trade ? [[L('成交 / 数量', 'Fill / quantity'), row.trade + ' / ' + row.qty]] : []),
+    ])}
+    ${state(row.primary, c.consumer)}${state(row.control, 'guarded/1')}
+    ${v.primary.issues
+      .filter((x) => x.id === row.id)
+      .map(
+        (x) =>
+          `<div class="${x.check === anchor ? 'focus' : 'bad'} compact">${x.check} · ${x.declared != null ? L('公布 ', 'Published ') + x.published + L('，声明 ', ' / declared ') + x.declared : x.excess != null ? L('拟补 ', 'Intent ') + x.intended + L('，允许 ', ' / allowed ') + x.limit : esc(x.reason)}</div>`,
+      )
+      .join('')}
+    </aside>`;
+      }
+      function lab(c, v) {
+        if (blind || !c.experiments.length) return '';
+        const items = c.experiments;
+        const q = v.queue_ms ?? c.queue_ms;
+        const choices = items
+          .map((x, i) =>
+            x.queue_ms === q
+              ? button(
+                  'try' + i,
+                  x.order === 'fill_first' ? L('明细先入账', 'Fill first') : L('终态先发布', 'Terminal first'),
+                  i === chosen,
+                )
+              : '',
+          )
+          .filter(Boolean);
+        const queues = [...new Set(items.map((e) => e.queue_ms))];
+        const tie = items.findIndex((x) => x.tie);
+        const tag = chosen < 0 ? L('原始', 'Original') : L('假设', 'What-if');
+        return `<section class="lab pad">
+    <div><div class="between"><h2>${L('排队时间实验', 'Queue experiment')}</h2><button id="reset">${L('恢复原始', 'Reset')}</button></div>
+    <p>${L('只改变明细排队时间。保持接收、处理时长、终态和订单事实不变。', 'Only fill queue time changes. Receipt, service duration, terminal and facts stay fixed.')}</p>
+    <p>${tie >= 0 ? button('tie', L('试试同刻回调', 'Try a tie') + ' · ' + items[tie].queue_ms + ' ms', !!v.tie) : L('在允许的范围内，明细不会与终态同时执行。', 'No tie occurs in the available range.')}</p></div>
+    <div><div class="between"><b>${tag}　${q} ms</b><strong aria-live="polite">${L('多拟补', 'Excess')}　${esc(c.baseline.primary.excess)} → ${esc(v.primary.excess)} ${unit(c)}</strong></div>
+    <input id="queue" type="range" min="0" max="${queues.length - 1}" value="${Math.max(0, queues.indexOf(q))}" aria-label="${L('排队时间', 'Queue time')}" aria-valuetext="${q} ms">
+    <div class="between small"><span>${queues[0]} ms</span>${choices.length > 1 ? choices.join('') : '<span>' + v.rows.map((r) => r.id).join(' → ') + '</span>'}<span>${queues.at(-1)} ms</span></div></div>
+    </section>`;
+      }
+      function audit(c, v, hash) {
+        const findings = (r) =>
+          r
+            ? '<div>' +
+              kv(Object.entries(r.checks).map(([k, val]) => [k, status(val)])) +
+              [...r.issues, ...r.gaps]
+                .map((x) => `<div class="small">${x.check} ${esc(x.id ?? '')} · ${x.reason}</div>`)
+                .join('') +
+              '</div>'
+            : '';
+        const missing = v.rows
+          .filter((r) => r.kind === 'trade')
+          .map((r) => r.id + ' ' + (r.timing?.missing?.join(', ') || (r.timing ? '—' : L('无时间点', 'Untimed'))));
+        return `<section><details><summary id="checks">${L('检查项与证据边界', 'Checks and evidence limits')}</summary>
+  <div class="grid"><div><b>${c.consumer}</b>${findings(v.primary)}</div>
+  <div>${v.control ? '<b>guarded/1</b>' + findings(v.control) : ''}</div></div>
+  ${kv([
+    [L('事实清单之外的成交消息', 'Unexpected fill messages'), v.unexpected],
+    [L('缺工作项 ID', 'Without a work ID'), v.without_work],
+    [L('上下文回调', 'Context callbacks'), v.context],
+    [L('未观测点', 'Unobserved'), blind ? L('已隐藏', 'Hidden') : missing.join(' / ') || '—'],
+  ])}
+  <p>${L('只检查给定顺序。工作项 ID 不证明线程归属。收发间隔包含多个环节，无法据此确定网络耗时。逻辑步与帧号不代表时长。', 'Only the supplied order is checked. Work IDs do not identify a thread. Transit does not isolate network time. Frames and logical steps are not durations.')}</p>
+  </details><details><summary id="rebuild">${L('在本地复跑', 'Rebuild locally')}</summary>
+  <p>${L('将 INPUT 和 SECOND 替换为源案例目录，NEW_DIR 使用新目录。复现包请保留原始文件。', 'Substitute source directories for INPUT and SECOND. Use a new output directory. Keep original bundle files.')}</p>
+  <code>${data.command}</code><p>${L('打开生成的文件', 'Open')} report.html${hash}</p></details></section>
+  <footer>MarketReplay ${data.tool} · ${data.schema} · ${L('离线复盘', 'Offline review')}</footer>`;
+      }
+      function render(focus) {
+        const c = data.cases[slot],
+          v = c.experiments[chosen] ?? c.baseline;
+        const row =
+          v.rows.find((r) => r.id === picked) ?? v.rows.find((r) => r.id === v.primary.issues[0]?.id) ?? v.rows[0];
+        const opens = Array.from(document.querySelectorAll('details[open]'), (d) => d.querySelector('summary').id);
+        document.documentElement.lang = en ? 'en' : 'zh-CN';
+        $('title').textContent = L('订单复盘', 'Order review');
+        $('lang').textContent = L('English', '中文');
+        $('print').textContent = L('打印', 'Print');
+        const hash = '#' + [slot, chosen, Number(en), Number(blind)].join('/');
+        if (location.hash !== hash) location.replace(hash);
+        const cut = v.omitted.length
+          ? `<p class="strip">${L('完整检查后省略回调位置', 'Checked all callbacks. Omitted positions')} ${v.omitted.map((r) => r.join('–')).join(', ')}</p>`
+          : '';
+        $('app').innerHTML =
+          controls(c, v) +
+          summary(c, v) +
+          cut +
+          `<section class="trace">${chart(c, v, row)}${inspect(c, v, row)}</section>` +
+          lab(c, v) +
+          audit(c, v, hash);
+        document
+          .querySelectorAll('details')
+          .forEach((d) => (d.open = opens.includes(d.querySelector('summary').id)));
+        const bind = (id, fn) => {
+          if ($(id)) $(id).onclick = fn;
+        };
+        data.cases.forEach((x, i) =>
+          bind('case' + i, () => {
+            slot = i;
+            chosen = -1;
+            picked = anchor = '';
+            render('case' + i);
+          }),
+        );
+        const select = (r, q = '', target = 'detail') => {
+          picked = r.id;
+          anchor = q;
+          render(target);
+        };
+        for (const q of ['Q3', 'Q4']) bind('jump' + q, () => select(first(v.primary, q), q));
+        v.rows.forEach((r, i) => bind('row' + i, () => select(r, '', 'row' + i)));
+        document.querySelectorAll('[data-row]').forEach((b) => (b.onclick = () => select({ id: b.dataset.row })));
+        bind('blind', () => {
+          blind = $('blind').checked;
+          render('blind');
+        });
+        function change(index, focus) {
+          chosen = index;
+          picked = anchor = '';
+          render(focus);
+        }
+        bind('reset', () => change(-1, 'reset'));
+        bind('tie', () =>
+          change(
+            c.experiments.findIndex((x) => x.tie),
+            'tie',
+          ),
+        );
+        c.experiments.forEach((x, i) => bind('try' + i, () => change(i, 'try' + i)));
+        if ($('queue'))
+          $('queue').onchange = (e) => {
+            const q = [...new Set(c.experiments.map((x) => x.queue_ms))][e.target.value];
+            change(
+              c.experiments.findIndex((x) => x.queue_ms === q),
+              'queue',
+            );
+          };
+        if (focus) $(focus)?.focus();
+        if (focus === 'detail') $('detail').scrollIntoView({ block: 'nearest' });
+      }
+      $('lang').onclick = () => {
+        en = !en;
+        render('lang');
+      };
+      $('print').onclick = () => window.print();
+      const args = location.hash.slice(1).split('/').map(Number);
+      if (data.cases[args[0]] && Number.isInteger(args[0])) {
+        slot = args[0];
+        if (Number.isInteger(args[1]) && data.cases[slot].experiments[args[1]]) chosen = args[1];
+        if (args.length >= 3) en = args[2] === 1;
+        blind = args[3] === 1;
+      }
+      render();
+    </script>
+  </body>
+</html>

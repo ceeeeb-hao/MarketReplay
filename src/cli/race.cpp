@@ -1,6 +1,7 @@
 #include "race.hpp"
 #include "../race/explore.hpp"
 #include "../race/reduce.hpp"
+#include "../race/report.hpp"
 
 #include <fstream>
 #include <iostream>
@@ -23,9 +24,9 @@ void write(const fs::path& path, const Json& document) {
 Json dispatch(int argc, char** argv) {
     const std::string command = argc > 2 ? argv[2] : "";
     if ((command != "explore" && command != "replay" && command != "shrink" &&
-         command != "verify") ||
+         command != "verify" && command != "report") ||
         argc % 2 != 1)
-        throw std::invalid_argument("usage: race replay|explore|shrink|verify [options]");
+        throw std::invalid_argument("usage: race replay|explore|shrink|verify|report [options]");
     std::map<std::string, std::string> options;
     for (int i = 3; i < argc; i += 2) {
         if (!std::string_view(argv[i]).starts_with("--") || !*argv[i + 1] ||
@@ -49,6 +50,12 @@ Json dispatch(int argc, char** argv) {
         return race::verify(bundle);
     }
     const auto dir = take("--case");
+    if (command == "report") {
+        const auto second = take("--compare");
+        const auto out = take("--dir");
+        finish();
+        return race::report(dir, second, out);
+    }
     const auto consumer = take("--consumer");
     if (dir.empty()) throw std::invalid_argument("--case is required");
     if (command == "replay") {
@@ -126,7 +133,8 @@ int race_command(int argc, char** argv) {
     auto report = dispatch(argc, argv);
     std::cout << report.dump(2) << '\n' << std::flush;
     if (!std::cout) return 3;
-    if (report.value("status", "") == "verified") return 0;
+    if (report.value("status", "") == "verified" || report.value("status", "") == "rendered")
+        return 0;
     if (report.value("status", "") == "not_reducible") return 1;
     return report.at("observation") == "no_violation_in_scope" ? 0 : 1;
 }
