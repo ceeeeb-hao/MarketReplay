@@ -1,0 +1,38 @@
+{
+  "schema": "order-events/1",
+  "run_id": "noisy-ioc",
+  "order_key": {
+    "venue": "sim",
+    "account": "test",
+    "session": "s1",
+    "order_id": "O1",
+    "generation": "1"
+  },
+  "origin": "hand/1",
+  "mode": "synthetic",
+  "unit": "lot",
+  "clock": "virtual-ms",
+  "contract": "ioc-details-before-terminal/1",
+  "consumer": "eager/1",
+  "checks": [
+    "Q1",
+    "Q2",
+    "Q3",
+    "Q4"
+  ],
+  "initial": {
+    "target": "10"
+  },
+  "facts": {
+    "requested": "10",
+    "fills": [
+      {
+        "trade_id": "T1",
+        "qty": "4"
+      }
+    ],
+    "canceled": "6",
+    "active": "0",
+    "cumulative": "4"
+  }
+}

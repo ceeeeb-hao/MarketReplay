@@ -22,6 +22,8 @@ class Consumer {
 
     std::vector<Message> deliver(const Message& input) {
         std::vector<Message> out;
+        // Context rows occupy a schedule slot without crediting the target order.
+        if (input.kind == "context") return out;
         if (input.kind == "trade") {
             if (seen.emplace(input.trade_id, *input.qty).second) {
                 known = add(known, *input.qty);

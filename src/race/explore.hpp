@@ -30,4 +30,6 @@ Exploration explore(const Scenario& original, const Experiment& experiment, cons
 
 Json replay_trace(const std::filesystem::path& directory, const std::string& consumer,
                   const std::filesystem::path& trace);
+Scenario materialize(const std::filesystem::path& directory, const std::string& consumer,
+                     const std::filesystem::path& trace, Json& report);
 } // namespace marketreplay::race

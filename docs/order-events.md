@@ -79,6 +79,12 @@ There are no price calculations in this contract.
   source. Optional `work_id` identifies the task. `trade` carries `trade_id`
   and positive `qty`, `terminal` may carry `cumulative`. A model-only `timeout`
   is an explicit timer callback. No timer is synthesized at end of file.
+* Synthetic and counterfactual cases can include `kind: context` with
+  a nonempty `role` and a valid, possibly different `order_key`. These
+  callbacks carry no quantities. They participate in scheduling and
+  dependencies without changing the target ledger. See [reduction](race-shrink.md).
+  A counterfactual `logical-step` case uses consecutive positions from 1,
+  with no physical timestamps or timeouts.
 * Each optional `requires` edge is `{"event_id":"T","basis":"timer armed"}`
   naming a hard predecessor and why. Only sources listed in the manifest's
   optional `fifo_sources` must follow increasing sequence. Independent

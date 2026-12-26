@@ -39,6 +39,8 @@ struct Graph {
         require(s.target.has_value(),
                 "recorded drains are replay-only; supply a separate synthetic model");
         const bool partial = e.mode == "partial";
+        require(partial || s.manifest.at("clock") != "logical-step",
+                "logical-step inputs cannot acquire physical time");
         require(partial || e.mode == "fixed", "mode must be fixed or partial");
         require(partial ? e.exchange.size() >= 2 : e.exchange.empty(),
                 "only partial mode takes --exchange with at least two event IDs");
@@ -368,7 +370,14 @@ Exploration explore(const Scenario& original, const Experiment& experiment, cons
 }
 
 Json replay_trace(const std::filesystem::path& directory, const std::string& consumer,
-                  const std::filesystem::path& trace_path) try {
+                  const std::filesystem::path& trace_path) {
+    Json report;
+    materialize(directory, consumer, trace_path, report);
+    return report;
+}
+
+Scenario materialize(const std::filesystem::path& directory, const std::string& consumer,
+                     const std::filesystem::path& trace_path, Json& report) try {
     const auto trace = read_object(trace_path);
     require(trace.at("schema") == "race-trace/1", "unsupported choice trace");
     const auto& config = trace.at("experiment");
@@ -392,11 +401,11 @@ Json replay_trace(const std::filesystem::path& directory, const std::string& con
         require(cursor.choices.back() == expected, "choice timestamp, tie or timer changed");
     }
     require(cursor.ready().ids.empty(), "incomplete choice trace");
-    auto report = evaluate(cursor.run);
+    report = evaluate(cursor.run);
     require(trace == cursor.trace(report), "trace outcome or evidence mismatch");
     report["verified_trace"] = true;
     report["experiment"] = config;
-    return report;
+    return std::move(cursor.run);
 } catch (const Json::exception& e) {
     throw std::invalid_argument(e.what());
 }

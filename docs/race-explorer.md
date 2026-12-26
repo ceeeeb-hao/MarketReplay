@@ -140,3 +140,6 @@ Run `ctest --test-dir build -R race --output-on-failure` to check the replay
 and explorer. The [independent test](../tests/race/explore.py) filters
 permutations and compares both complete orders and enabled sets at each
 prefix, including barriers, hard edges and FIFO.
+
+To turn a saved violation into a portable regression case, see
+[Reduce a failing callback schedule](race-shrink.md).

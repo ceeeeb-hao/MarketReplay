@@ -38,5 +38,7 @@ Number add(Number left, Number right);
 Json read_object(const std::filesystem::path& path);
 bool supported_consumer(const std::string& name);
 Scenario load(const std::filesystem::path& directory, const std::string& consumer);
+Scenario parse_scenario(Json manifest, const Json& events, const Json& choices,
+                        const std::string& consumer = {});
 Json evaluate(const Scenario& scenario);
 } // namespace marketreplay::race

@@ -61,8 +61,15 @@ Message message(const Json& row, bool output) {
         require(!output || !row.contains("cumulative"), "use the input terminal declaration");
         return {kind, {}, optional_number(row, "cumulative")};
     }
-    require(!output && kind == "timeout" && !row.contains("cumulative"), "unexpected event kind");
+    require(!output && (kind == "timeout" || kind == "context") && !row.contains("cumulative"),
+            "unexpected event kind");
     return {kind, {}, {}};
+}
+
+void order_key(const Json& order) {
+    fields(order, {"venue", "account", "session", "order_id", "generation"});
+    for (auto key : {"venue", "account", "session", "order_id"}) text(order, key);
+    number(order, "generation");
 }
 
 void manifest(Scenario& s, const std::string& override_name) {
@@ -73,10 +80,7 @@ void manifest(Scenario& s, const std::string& override_name) {
                 text(m, "contract") == "ioc-details-before-terminal/1",
             "unsupported schema or contract");
     for (auto key : {"run_id", "origin", "unit"}) text(m, key);
-    const auto& order = m.at("order_key");
-    fields(order, {"venue", "account", "session", "order_id", "generation"});
-    for (auto key : {"venue", "account", "session", "order_id"}) text(order, key);
-    number(order, "generation");
+    order_key(m.at("order_key"));
     const auto mode = text(m, "mode");
     const auto name = text(m, "consumer");
     const auto& initial = m.at("initial");
@@ -87,7 +91,8 @@ void manifest(Scenario& s, const std::string& override_name) {
                 "recorded frames cannot run a model");
     } else {
         require((mode == "synthetic" || mode == "counterfactual") && supported_consumer(name) &&
-                    text(m, "clock") == "virtual-ms",
+                    (text(m, "clock") == "virtual-ms" ||
+                     (mode == "counterfactual" && m.at("clock") == "logical-step")),
                 "unsupported model or clock");
         s.target = number(initial, "target");
         require(*s.target > 0, "zero target");
@@ -151,11 +156,21 @@ Number add(Number left, Number right) {
 }
 
 Scenario load(const std::filesystem::path& dir, const std::string& consumer) try {
+    return parse_scenario(read_object(dir / "case.json"), read(dir / "events.jsonl", true),
+                          read(dir / "schedule.jsonl", true), consumer);
+} catch (const Json::exception& e) {
+    throw std::invalid_argument(e.what());
+}
+
+Scenario parse_scenario(Json data, const Json& rows, const Json& choices,
+                        const std::string& consumer) try {
+    require(!rows.empty() && !choices.empty(), "empty scenario");
     Scenario s;
-    s.manifest = read(dir / "case.json", false);
+    s.manifest = std::move(data);
     manifest(s, consumer);
     const auto& m = s.manifest;
     const bool recorded = m.at("mode") == "recorded";
+    const bool logical = m.at("clock") == "logical-step";
     std::map<std::string, Number> fifo;
     if (m.contains("fifo_sources")) {
         require(m.at("fifo_sources").is_array(), "invalid FIFO sources");
@@ -165,25 +180,36 @@ Scenario load(const std::filesystem::path& dir, const std::string& consumer) try
     }
     std::map<std::string, Json> events;
     std::set<std::pair<std::string, Number>> sequence;
-    for (const auto& e : read(dir / "events.jsonl", true)) {
+    for (const auto& e : rows) {
         fields(e, {"event_id", "run_id", "order_key", "source", "source_seq", "work_id", "kind",
-                   "requires", "trade_id", "qty", "cumulative", "send_ts", "recv_ts", "ready_ts",
-                   "start_ts", "end_ts", "venue_ns", "published"});
+                   "role", "requires", "trade_id", "qty", "cumulative", "send_ts", "recv_ts",
+                   "ready_ts", "start_ts", "end_ts", "venue_ns", "published"});
         const auto id = text(e, "event_id");
         require(events.emplace(id, e).second, "duplicate event " + id);
-        require(e.at("order_key") == m.at("order_key") && e.at("run_id") == m.at("run_id"),
+        const bool context = e.at("kind") == "context";
+        if (context) {
+            require(!recorded, "recorded frames cannot be context");
+            order_key(e.at("order_key"));
+            text(e, "role");
+        } else
+            require(!e.contains("role"), "role requires a context row");
+        require((context || e.at("order_key") == m.at("order_key")) &&
+                    e.at("run_id") == m.at("run_id"),
                 "wrong order or run for " + id);
         const auto seq = number(e, "source_seq");
         require(seq && sequence.emplace(text(e, "source"), seq).second, "invalid source sequence");
     }
     Number previous = 0, tie = 0, publication = 0;
     std::set<std::string> done;
-    for (const auto& choice : read(dir / "schedule.jsonl", true)) {
+    for (const auto& choice : choices) {
         fields(choice, {"event_id", "at", "tie"});
         const auto id = text(choice, "event_id");
         require(events.contains(id) && !done.contains(id), "unknown or repeated choice " + id);
         const auto& e = events.at(id);
         const auto at = number(choice, "at");
+        if (logical)
+            require(at == done.size() + 1 && e.at("kind") != "timeout",
+                    "logical schedules require consecutive steps without timers");
         tie = !done.empty() && at == previous ? tie + 1 : 0;
         require(at >= previous && number(choice, "tie") == tie, "invalid schedule time or tie");
         previous = at;
@@ -208,7 +234,8 @@ Scenario load(const std::filesystem::path& dir, const std::string& consumer) try
         Number last = 0;
         for (auto key : {"send_ts", "recv_ts", "ready_ts", "start_ts", "end_ts"}) {
             if (auto t = optional_number(e, key)) {
-                require(!recorded && *t >= last && *t <= at, "invalid lifecycle at " + id);
+                require(!recorded && !logical && *t >= last && *t <= at,
+                        "invalid lifecycle at " + id);
                 last = *t;
             }
         }
