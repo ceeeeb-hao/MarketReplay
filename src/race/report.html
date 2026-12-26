@@ -167,6 +167,17 @@
         color: var(--blue);
         box-shadow: 0 1px 4px #30436721;
       }
+      .shortcut {
+        gap: 7px;
+      }
+      .shortcut button {
+        padding: 6px 10px;
+      }
+      .shortcut [aria-pressed='true'] {
+        color: white;
+        background: var(--blue);
+        border-color: var(--blue);
+      }
       .badge {
         display: inline-flex;
         align-items: center;
@@ -507,6 +518,11 @@
         font-size: 13px;
         padding: 6px 0 28px;
       }
+      @media (min-width: 941px) {
+        .overview {
+          min-height: 220px;
+        }
+      }
       @media (max-width: 940px) {
         .trace,
         .overview {
@@ -695,6 +711,20 @@
         `<button id="${id}" class="${cls}" aria-pressed="${active}">${text}</button>`;
       const key = (color, t) => `<span class="key" style="--c:${color}">${t}</span>`;
       const first = (p, q) => p.issues.find((x) => x.check === q && x.id);
+      // Offer the two orders only if both passed the C++ schedule validator.
+      function shortcut(c) {
+        if (blind) return '';
+        const ties = c.experiments.filter((x) => x.tie);
+        if (ties.length !== 2) return '';
+        return `<div class="flex shortcut" role="group" aria-label="${L('同刻回调顺序', 'Tie order')}">
+          <strong>${L('同刻实验', 'Try a tie')} · ${time(c, ties[0].rows[0].at)}</strong>
+          ${ties.map((x) => {
+            const i = c.experiments.indexOf(x);
+            return button('order' + i, x.order === 'fill_first' ? L('明细先入账', 'Fill first') : L('终态先发布', 'Terminal first'), chosen === i);
+          }).join('')}
+          <button id="original" ${chosen < 0 ? 'disabled' : ''}>${L('恢复原始', 'Reset')}</button>
+        </div>`;
+      }
       function controls(c, v) {
         const pair = data.cases.length === 2;
         const names = data.cases.map((x, i) => x.example ?? String(i + 1));
@@ -710,6 +740,7 @@
         }
     <span class="badge">${mode(chosen >= 0 ? 'counterfactual' : c.mode)}</span>
     <span class="muted compact">${c.consumer}</span></div>
+    ${shortcut(c)}
     <span class="muted compact">${c.bundle ? L('已校验复现包', 'Verified bundle') + ' · ' : ''}${c.original_count === c.count ? '' : c.original_count + ' → '}${c.count}
     ${L('条回调', 'callbacks')} · ${c.scope.join(' / ')} · ${c.clock === 'virtual-ms' ? L('虚拟时钟', 'Virtual clock') : c.clock}</span></div>`;
       }
@@ -722,11 +753,13 @@
           ? L('预计多补 ' + p.excess + ' ' + qty, 'Excess intent of ' + p.excess + ' ' + qty)
           : first(p, 'Q3')
             ? L('终态发布时成交未对齐', 'Unaligned terminal publication')
-            : status(p.observation);
+            : p.observation === 'no_violation_in_scope' && p.intended != null && p.notify != null
+              ? L('拟补 ' + p.intended + ' ' + qty, 'Intent of ' + p.intended + ' ' + qty)
+              : status(p.observation);
         const sentence =
           p.notify != null && p.known != null && c.target != null && c.limit != null
             ? L(
-                `目标 ${c.target} ${qty}，实际已成交 ${c.filled} ${qty}。${time(c, p.notify)} 通知策略时，已知成交 ${p.known} ${qty}。`,
+                `目标 ${c.target} ${qty}，成交 ${c.filled} ${qty}。${time(c, p.notify)} 决策时，策略已知成交 ${p.known} ${qty}。`,
                 `Target ${c.target} ${qty}, ${c.filled} filled. At ${time(c, p.notify)}, the strategy knew about ${p.known} ${qty}.`,
               )
             : L(
@@ -755,7 +788,11 @@
           key('#dd554d', L('多拟补 ', 'Excess ') + esc(p.excess));
         // Scale precomputed amounts for presentation only. All verdicts come from C++.
         const scale = Math.max(
-          ...[p, g].filter(Boolean).map((d) => Number(c.filled) + Number(d.intended)),
+          // Hold the axis fixed when switching between legal orders.
+          ...[c.baseline, ...c.experiments]
+            .flatMap((x) => [x.primary, x.control])
+            .filter(Boolean)
+            .map((d) => Number(c.filled) + Number(d.intended)),
           Number(c.target),
           1,
         );
@@ -961,6 +998,7 @@
   ${kv([
     [L('事实清单之外的成交消息', 'Unexpected fill messages'), v.unexpected],
     [L('缺工作项 ID', 'Without a work ID'), v.without_work],
+    [L('独立执行器诊断', 'Independent executor diagnosis'), L('未接入', 'Not connected')],
     [L('上下文回调', 'Context callbacks'), v.context],
     [L('未观测点', 'Unobserved'), blind ? L('已隐藏', 'Hidden') : missing.join(' / ') || '—'],
   ])}
@@ -1024,6 +1062,8 @@
           render(focus);
         }
         bind('reset', () => change(-1, 'reset'));
+        bind('original', () => change(-1, data.cases.length > 1 ? 'case' + slot : 'reset'));
+        c.experiments.forEach((x, i) => bind('order' + i, () => change(i, 'order' + i)));
         bind('tie', () =>
           change(
             c.experiments.findIndex((x) => x.tie),

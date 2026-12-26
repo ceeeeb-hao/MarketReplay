@@ -1,29 +1,33 @@
 <div align="center">
 
-<p><img src="docs/assets/marketreplay.svg" width="960" alt="MarketReplay · Matching engine verification" /></p>
+<p><img src="docs/assets/marketreplay.svg" width="960" alt="MarketReplay · Matching engines and order events" /></p>
 
 [![CI](https://github.com/ceeeeb-hao/MarketReplay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ceeeeb-hao/MarketReplay/actions/workflows/ci.yml)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-315c90)](docs/build.md)
 [![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-435979)](docs/build.md)
 [![MIT](https://img.shields.io/badge/license-MIT-087f73)](LICENSE)
 
-**Replay trading events, find the first difference in fills or callbacks, and check a fix.**
+**Replay orders, expose callback races and turn the first mismatch into a regression test.**
 
-[Quick start](#quick-start) · [Trading Bug Museum](examples/museum/README.md) · [Liquibook case](#liquibook-integration) · [Connect an engine](#connect-an-engine) · [简体中文](README.zh-CN.md)
+[Quick start](#quick-start) · [Bug Museum](#trading-bug-museum) · [Test a consumer](#connect-an-order-consumer) · [Connect an engine](#connect-an-engine) · [简体中文](README.zh-CN.md)
 
 </div>
 
-## Six lots left. Why would the client buy ten?
+## Same fills. Why replace ten lots instead of six?
 
-An order for ten lots fills four. At 4 ms the client sees a cancellation.
-The fill detail is credited at 7 ms. Acting on the cancellation alone,
-the strategy intends to buy **four lots too many**.
+A buy order for **10** lots fills **4**. The venue cancels the remaining **6**.
+Two callbacks share a timestamp of 4 ms. If the client processes the
+cancellation first, it plans to buy **10 more**. Deliver the fill first and
+it plans **6**. The guarded client waits until the fill details agree with
+the cumulative quantity.
 
-Two synthetic schedules produce those same callbacks. In B the detail
-arrives at 6 ms. In C it is ready at 1 ms and spends five milliseconds
-in the executor queue. Callback order alone cannot tell them apart.
+[![Switching the two callbacks at 4 ms changes the eager client's intended quantity from 10 to 6. The guarded client always intends 6.](docs/assets/order-race.gif)](https://github.com/ceeeeb-hao/MarketReplay/raw/refs/heads/main/docs/demo/order-race.zip)
 
-<img src="docs/assets/callbacks.png" width="960" alt="Case C. After a five millisecond queue wait, the guarded consumer credits the fill and intends six lots instead of ten." />
+**[Download the interactive replay · ZIP, 15 KB](https://github.com/ceeeeb-hao/MarketReplay/raw/refs/heads/main/docs/demo/order-race.zip)** · [View HTML source](docs/demo/order-race.html) · [Walkthrough](docs/race-report.md)
+
+Unzip and open `order-race.html` in a browser. Select **Case C** and switch
+between **Terminal first** and **Fill first**. The file works offline in English
+and Chinese. The example uses synthetic events and never submits orders.
 
 ## Quick start
 
@@ -39,22 +43,57 @@ cmake --build build/release --parallel 4
 
 Expect `"status": "match"` on all [four commands](examples/fifo.jsonl).
 
-From a checkout containing the museum, choose a new output directory.
+To rebuild the interactive example from the built-in fixtures, choose a fresh directory.
 
 ```sh
-./build/release/marketreplay museum list
 ./build/release/marketreplay museum verify S002 --dir build/waits
 ```
 
-Open `build/waits/review/report.html` and switch between B and C. Select
-**Try a tie** in C. When both callbacks land at 4 ms, which runs first?
-Switch the order and watch the intent change. The bilingual report works
-offline and never submits an order.
+Open `build/waits/review/report.html`. Before trying a tie, compare B and C.
+Both publish the terminal at 4 ms and credit the fill at 7 ms. Only the
+timestamps before the callbacks explain the difference. In B the detail
+arrives late. In C it spends **5 ms** waiting in the ready queue.
 
-[Browse all four cases](examples/museum/README.md) · [FIFO terminal demo and one-lot probe](docs/fifo-walkthrough.md)
+<details>
+<summary>Inspect the original timeline for C</summary>
 
-### Can retries double-count a fill?
+![The fill arrives at 1 ms, waits until 6 ms and runs for 1 ms. The guarded consumer waits 3 ms to decide.](docs/assets/callbacks.png)
 
+</details>
+
+### Replay the failing order
+
+```sh
+./build/release/marketreplay race explore --case tests/race/fixtures/tie --dir build/tie
+./build/release/marketreplay race replay --case tests/race/fixtures/tie --trace build/tie/violation.json
+./build/release/marketreplay race replay --case tests/race/fixtures/tie --trace build/tie/normal.json
+```
+
+Run each line separately. The expected exits are **1, 1, 0**. The first
+command finds both schedules. The next two replay the violation and its
+passing counterpart. [Explore schedules](docs/race-explorer.md) ·
+[Reduce nine callbacks to two](docs/race-shrink.md) · [Event format](docs/order-events.md)
+
+## Trading Bug Museum
+
+Run `./build/release/marketreplay museum list` to browse the
+[four cases](examples/museum/README.md). Historical cases check archived
+observations offline. Use `--native` with trusted pinned sources on Linux
+to run the actual upstream revisions.
+
+| Case | Question | Evidence |
+| --- | --- | --- |
+| [H001 · Liquibook #32](docs/liquibook-32.md) | Which quantity should an amendment report after a partial fill? | Replace callbacks before and after the fix |
+| [H002 · NautilusTrader #5429](docs/nautilus-5429.md) | Can a cancellation overtake the fill detail? | Lighter dispatcher output after each input frame |
+| [S001 · FIFO priority](docs/fifo-walkthrough.md) | Can two identical price levels hide different first sellers? | Synthetic one-lot probe |
+| [S002 · Callback order](docs/race-report.md) | How does a tie change the replacement decision? | Synthetic timeline and guarded control |
+
+The ten-lot example is a controlled experiment. The historical Lighter
+case measures publication order only.
+
+## Connect an order consumer
+
+Can retries double-count a fill even when the final total looks right?
 On Linux, run the [offline order consumer check](examples/agent/README.md)
 against a deliberately faulty Python peer. This command should exit **1**.
 
@@ -111,8 +150,13 @@ also shows how to introduce a queue bug and test recovery using an
 
 ## Architecture
 
-The same JSONL log drives both engines. After each command, the comparator
-checks their outputs and stops at the first difference. The diagram follows
+MarketReplay checks two boundaries. At the matching engine, it feeds the
+same JSONL commands to two implementations and compares their results.
+At the consumer, it varies the order of permitted callbacks and checks
+what the client published after each delivery. The [Linux peer](examples/agent/README.md)
+sees one input at a time. Only the checker sees the complete order facts.
+
+The diagram follows
 the [FIFO demo log](docs/fifo-walkthrough.md), where the partial fill is command 603.
 
 <img src="docs/assets/architecture.svg" width="960" alt="A JSONL log feeds a reference engine and a candidate. The comparator reports the first difference. Shrink reproducible failures from built-in or external engines. Recovery and load tests reuse the log." />

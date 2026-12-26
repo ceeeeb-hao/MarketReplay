@@ -99,6 +99,13 @@ source or use the matching tagged reader.
 The new verification commands on main have their own result and exit
 semantics. See [explain](verification-report.md), [probe](probe.md),
 [regress](regress.md), [fuzz](fuzz.md) and [explain-recovery](recovery-evidence.md).
+The [order-event model](order-events.md), [schedule traces](race-explorer.md),
+[review exports](race-report.md), [museum](../examples/museum/README.md)
+and [order-peer/1](../examples/agent/README.md) are also outside the
+v1.0.0 guarantees. They require no changes to existing format-1 logs
+or matching-engine adapters. An external order consumer uses its own
+protocol. It cannot be passed as a matching adapter.
+
 For example, a successful probe can **distinguish** two engines and exit 0.
 Use the matching command's status field. Pin the source commit or executable
 digest for these reports while main and the v1.0.0 tag share a version number.

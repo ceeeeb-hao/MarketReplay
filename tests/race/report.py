@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from nautilus5429 import convert, write_case
 
@@ -41,6 +42,7 @@ def render(folder, out, second=None):
     md = read(out / "report.md")
     assert data == json.loads(re.search(r'id="data">(.*?)</script>', page, re.S)[1])
     assert data["schema"] == "race-review/1"
+    assert data["executor_diagnosis"] is None
     assert "<noscript>" in page and "订单复盘" in page
     assert "default-src 'none'" in page and "connect-src 'none'" in page
     assert not re.search(r'https?://|<script\s+src|fetch\(|XMLHttpRequest', page)
@@ -60,6 +62,12 @@ def render(folder, out, second=None):
 
 def pair(root):
     b, c = render(FIX / "B", root / "pair", FIX / "C")
+    # The downloadable README example must be exactly the real offline export.
+    sample = FIX.parents[2] / "docs" / "demo" / "order-race.html"
+    page = (root / "pair/report.html").read_bytes()
+    assert page == sample.read_bytes(), "run scripts/export-review-demo.py with the new CLI"
+    with ZipFile(sample.with_suffix(".zip")) as download:
+        assert download.namelist() == [sample.name] and download.read(sample.name) == page
     for item, case, pattern, transit, queue in [
         (b, "B", "late_arrival", "6", "0"), (c, "C", "ready_queue", "1", "5")
     ]:

@@ -1,5 +1,11 @@
 # Review an order offline
 
+[Download the bilingual example](../demo/order-race.zip) or open
+[order-race.html](../demo/order-race.html) from a local checkout.
+Select **Case C** and try both orders beside **Try a tie**.
+The chart keeps the same quantity scale across experiments.
+For a guided comparison of the original waits, follow the steps below.
+
 Why would a client try to replace ten lots when only six remain? Open the same
 two decisions with and without the timestamps leading up to them.
 
@@ -68,6 +74,26 @@ first terminal. For more than 40 callbacks, the tool checks the complete
 schedule and shows a window around initial violations plus boundary events.
 Omitted position ranges are explicit. Missing work IDs indicate a correlation
 gap. This format has no independent executor log to match against.
+
+## Independent executor evidence
+
+`race-review/1` reserves an optional top-level `executor_diagnosis` field.
+It is `null` in this build. Treat a missing field in older reports the same
+way. No external collector or diagnosis file is read. A work ID in the
+viewer is a display alias, not a join key. Do not attribute a queue delay
+to a particular thread from these virtual timestamps.
+
+A future integration needs a separate, explicit mapping from event ID and
+order generation to work instance and wait cycle. Missing or ambiguous
+matches must remain unknown. A diagnosis must never change the replayed
+business verdict or be transferred to a different simulated schedule.
+
+## Refresh the public example
+
+Run `python3 scripts/export-review-demo.py build/marketreplay` from the
+source root. It uses only built-in synthetic case S002. The `race.report`
+test compares the checked-in file and the single ZIP entry with a fresh
+export from fixtures B and C, including their precomputed experiments.
 
 ## Sharing
 

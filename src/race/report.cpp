@@ -372,6 +372,9 @@ Json report(const fs::path& input, const fs::path& compare, const fs::path& out)
     Json data{
         {"schema", "race-review/1"},
         {"tool", MARKETREPLAY_VERSION},
+        // Reserved for independently correlated executor evidence. Timing
+        // fields from a simulated callback cannot establish a thread cause.
+        {"executor_diagnosis", nullptr},
         {"cases", Json::array({capture(input)})},
         {"command", compare.empty()
                         ? "marketreplay race report --case INPUT --dir NEW_DIR"

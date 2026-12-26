@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- [Replay order callbacks](docs/order-events.md) and check fill conservation,
+  duplicate publication, terminal alignment and excess replacement intent.
+  [Explore legal orders](docs/race-explorer.md), replay the exact choices and
+  [reduce a failure](docs/race-shrink.md) under a stable signature.
+- [Review a callback race offline](docs/race-report.md) with a bilingual
+  timeline, guarded control and selectable callback order. The
+  [download](docs/demo/order-race.zip) is checked against the CLI export.
+- Browse the [Trading Bug Museum](examples/museum/README.md), including
+  per-frame evidence for [NautilusTrader #5429](docs/nautilus-5429.md).
+  Historical builds remain opt-in.
+- [Test an external order consumer](examples/agent/README.md) on Linux with
+  bounded I/O, repeated observations, a regression case and an Agent/CI
+  runner. The order-peer protocol is separate from matching adapter v1.
+
 - [Explain](docs/verification-report.md) the first queue and fill differences
   separately, report missing coverage and keep witnesses when replays disagree.
 - [Probe](docs/probe.md) a supported synthetic prefix with one extra lot

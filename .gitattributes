@@ -3,3 +3,5 @@
 *.jsonl text eol=lf
 *.py text eol=lf
 tests/history/*.json text eol=lf
+docs/demo/*.html text eol=lf linguist-generated=true
+docs/demo/*.zip binary
