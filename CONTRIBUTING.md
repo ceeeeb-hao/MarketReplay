@@ -4,6 +4,14 @@ Start with a small synthetic example. Follow the [JSONL format](docs/jsonl.md)
 and record the matching rules version. Do not upload production orders, account
 identifiers, credentials or proprietary traces.
 
+## Contribute a museum case
+
+Start with the [case template](examples/museum/TEMPLATE.md). Separate the
+first observed difference from predicted effects. Include a control, a
+falsifiable expectation and an explicit limit. Review attribution and
+redistribution for each file. The [museum](examples/museum/README.md)
+accepts reviewed witnesses only. Do not attach executable plugins.
+
 ## Reproduce a discrepancy
 
 1. Record the commit, OS, compiler, CMake version and build type.

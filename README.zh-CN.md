@@ -7,61 +7,21 @@
 [![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-435979)](docs/build.md)
 [![MIT](https://img.shields.io/badge/license-MIT-087f73)](LICENSE)
 
-**用同一份订单逐笔核对两套撮合引擎，找到首次分歧，留下能复现的测试用例。**
+**重放交易事件，定位撮合结果或回调顺序的第一处分歧，并验证修复。**
 
-[快速开始](#快速开始) · [实测报告](examples/next-lot/README.md) · [Liquibook 案例](#liquibook-集成) · [接入自己的引擎](#接入自己的引擎) · [English](README.md)
+[快速开始](#快速开始) · [Trading Bug Museum 案例库](examples/museum/README.zh-CN.md) · [Liquibook 案例](#liquibook-集成) · [接入自己的引擎](#接入自己的引擎) · [English](README.md)
 
 </div>
 
-## 还剩 14 手，下一手该和谁成交？
+## 为什么只剩 6 手，策略却打算再买 10 手？
 
-两笔卖单都挂在 100 这个价位。**#40** 先挂 10 手，**#30** 再挂 8 手。
-一笔买单吃掉 **#40** 的 4 手。两套引擎的成交记录和剩余总量都相同，教学引擎却把先到的卖单移到了队尾。
+目标买入 10 手，实际已成交 4 手。第 4 毫秒，策略收到撤余通知。第 7 毫秒，成交明细才入账。
+策略按当时已知的成交量计算，拟补 10 手，多了 **4 手**。
 
-| 部分成交后 | 卖单队列（从前到后） | 下一手成交方 |
-| --- | --- | --- |
-| 参考引擎 | **#40** × 6 → #30 × 8 | **#40** |
-| 注入 FIFO 故障的教学引擎 | **#30** × 8 → #40 × 6 | **#30** |
+这条合成记录有两种解释。B 的明细在第 6 毫秒才收到。C 的明细第 1 毫秒就已就绪，随后在执行器里等了 5 毫秒。
+只看回调顺序无法区分两者。
 
-[打开实测报告](examples/next-lot/README.md)，看 MarketReplay 如何在**日志副本**中追加一手买单，验证队列变化是否影响成交。
-
-即使混入 1,000 条无关指令，MarketReplay 也能把 **1,004 条指令缩减到 3 条**，复现队列错位。再保留第 4 条，就能复现成交方错误。
-
-<img src="docs/assets/terminal.gif" width="960" alt="第 603 条指令执行后，错误引擎让 #30 排到了 #40 前面。保留第 201、402、603 条指令即可复现。内置索引引擎通过比对。" />
-
-<details>
-<summary>复现终端演示 · 需要 Bash、Python 3 和 jq</summary>
-
-按下方[快速开始](#快速开始)完成构建，再从仓库根目录运行以下命令。
-动图取自 Linux 上的 v1.0.0 实际运行记录，用 jq 摘取关键字段，并调整了播放节奏。
-两次使用 `faulty-fifo` 的比对都会按预期返回退出码 **1**。
-
-```bash
-(
-  set -eo pipefail
-  root=$PWD
-  export PATH="$root/build/release:$PATH"
-  work=$(mktemp -d)
-  cd "$work"
-  echo "$work"
-  python3 "$root/examples/noisy_fifo.py" > orders.jsonl
-  marketreplay compare --input orders.jsonl | jq -M "{status, commands}"
-  marketreplay_demo compare --candidate faulty-fifo \
-    --input orders.jsonl | jq -M "{status, seq, difference}" || test "$?" -eq 1
-  marketreplay_demo shrink --candidate faulty-fifo \
-    --input orders.jsonl --dir repro |
-    jq -M "{status, original_count, reduced_count}"
-  jq -Mc ".original_seq" repro/manifest.json
-  marketreplay_demo compare --candidate faulty-fifo \
-    --input repro/input.jsonl | jq -M "{seq, difference}" || test "$?" -eq 1
-  marketreplay compare --input repro/input.jsonl | jq -M "{status, commands}"
-)
-```
-
-终端打印的临时目录下，`repro/input.jsonl` 是[缩减后的输入](docs/shrink.md)。
-清单文件记录了三条指令的原序号 **201、402、603**。换回正常的索引引擎，长短两份日志都能通过比对。
-
-</details>
+<img src="docs/assets/callbacks-zh.png" width="960" alt="场景 C 的回调时间线。明细排队 5 毫秒。原策略拟补 10 手，保护版等明细入账后拟补 6 手。" />
 
 ## 快速开始
 
@@ -69,40 +29,24 @@
 另见[中文入门指南](docs/quickstart-zh.md)和 [Windows、依赖及离线构建说明](docs/build.md)。
 
 ```sh
-git clone --branch main https://github.com/ceeeeb-hao/MarketReplay.git
-cd MarketReplay
 cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release
 cmake --build build/release --parallel 4
 ./build/release/marketreplay compare --input examples/fifo.jsonl
 ```
 
 内置参考引擎和索引引擎对[这 4 条指令](examples/fifo.jsonl)的处理结果一致，输出中会看到 `"status": "match"`。
-以下示例使用 **main** 分支。[v1.0.0 标签](https://github.com/ceeeeb-hao/MarketReplay/tree/v1.0.0)尚未包含 `explain` 和 `probe`。先在新目录里做追加一手的实验。
+
+从包含案例库的代码目录运行下面的命令。选择一个新输出目录。
 
 ```sh
-./build/release/marketreplay_demo probe --source synthetic --candidate faulty-fifo \
-  --input tests/matching/fifo-prefix.jsonl --dir build/next-lot
+./build/release/marketreplay museum list
+./build/release/marketreplay museum verify S002 --dir build/waits
 ```
 
-打开 `build/next-lot/summary.md`，也可以直接看[已保存的报告](examples/next-lot/README.md)。
-`probe` 返回 **0** 表示实验完成。这里的 `distinguished` 表示追加的一手买单揭示了成交方差异。
+打开 `build/waits/review/report.html`，切换 B 和 C。选 C 的“试试同刻回调”，让明细和终态在第 4 毫秒相遇。
+切换两者的顺序，看拟补数量如何变化。报告支持中英文，离线运行，不发送订单。
 
-### 两套引擎最早在哪里出现分歧？
-
-用 `explain` 分析原始的四条指令。这份日志中最后一笔买单是 **6 手**。每种比对模式都从空订单簿开始。
-
-```sh
-./build/release/marketreplay_demo explain --candidate faulty-fifo \
-  --input examples/fifo.jsonl --format markdown
-```
-
-| [比对模式](docs/verification-report.md) | 首次分歧 | 核对结果 |
-| --- | --- | --- |
-| 完整队列 | 第 3 条 | `asks[0].order_id` 预期为 40，实际为 30 |
-| 逐笔成交 | 第 4 条 | `trades[0].maker` 预期为 40，实际为 30 |
-| 聚合深度 | 无 | 双方在价位 100 都剩下 8 手 |
-
-教学故障会按预期返回 **1**。去掉 `--format markdown` 即可获得 JSON 报告。
+[浏览四个案例](examples/museum/README.zh-CN.md) · [FIFO 教学动图与一手探测](docs/fifo-walkthrough.zh-CN.md)
 
 ## Liquibook 集成
 
@@ -118,8 +62,10 @@ cmake --build build/release --parallel 4
 [复现上游修复](docs/liquibook-32.md)时，两个版本运行同一个原生测试。只有完整的三步操作能区分它们。
 这个实验核对的是回调参数，不能据此推断发生了额外成交。
 
+运行 `./build/release/marketreplay museum verify H001 --dir build/replace` 核对存档。只有显式指定 `--native` 和可信源码目录，才会在 Linux 上重新编译两个版本。
+
 另一个实验通过[独立适配器](adapters/liquibook/README.md)把真实成交回调与[六组手算用例](tests/matching/README.md)逐笔核对。
-适配器只能观察成交。上文的 FIFO 故障由 MarketReplay 教学程序注入。
+适配器只能观察成交。
 
 [在 Linux 上运行两组实验](docs/build.md#optional-liquibook-checks)
 
@@ -138,7 +84,7 @@ cmake --build build/release --parallel 4
 ## 系统架构
 
 两套引擎按相同顺序处理一份 JSONL 日志。每执行一条指令，比对器就检查一次结果，遇到首次分歧即停。
-下图沿用动图中的长日志，因此部分成交发生在第 603 条。
+下图沿用 [FIFO 演示](docs/fifo-walkthrough.zh-CN.md)中的长日志，因此部分成交发生在第 603 条。
 
 <img src="docs/assets/architecture-zh.svg" width="960" alt="命令日志驱动参考引擎和候选引擎，逐条比对并定位首次分歧。内置和外部引擎都支持失败用例缩减。崩溃恢复和负载测试也复用这份日志。" />
 

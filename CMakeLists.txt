@@ -24,7 +24,8 @@ if(MARKETREPLAY_BUILD_CLI)
     add_library(replay_cli STATIC src/cli/log.cpp src/cli/compare.cpp src/cli/shrink.cpp
         src/cli/feed.cpp src/cli/explain.cpp src/cli/digest.cpp src/cli/probe.cpp src/cli/fuzz.cpp
         src/race/input.cpp src/race/replay.cpp src/race/explore.cpp src/cli/race.cpp
-        src/race/reduce.cpp src/race/bundle.cpp src/race/report.cpp)
+        src/race/reduce.cpp src/race/bundle.cpp src/race/report.cpp src/cli/museum.cpp)
+    include(src/cli/museum.cmake)
     # Keep the viewer standalone even after moving the CLI away from the source tree.
     set(viewer "${CMAKE_CURRENT_SOURCE_DIR}/src/race/report.html")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${viewer}")
@@ -63,6 +64,14 @@ if(MARKETREPLAY_BUILD_CLI)
     install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION share/marketreplay)
     install(FILES docs/order-events.md docs/race-explorer.md docs/race-shrink.md docs/race-report.md
         DESTINATION share/marketreplay/docs)
+    install(DIRECTORY examples/museum/ DESTINATION share/marketreplay/examples/museum)
+    install(FILES docs/liquibook-32.md docs/nautilus-5429.md docs/probe.md
+        DESTINATION share/marketreplay/docs)
+    install(FILES tests/history/nautilus5429/recorded.json
+        DESTINATION share/marketreplay/tests/history/nautilus5429)
+    install(DIRECTORY examples/next-lot/ DESTINATION share/marketreplay/examples/next-lot)
+    install(DIRECTORY tests/race/fixtures/B tests/race/fixtures/C
+        DESTINATION share/marketreplay/tests/race/fixtures)
     install(DIRECTORY tests/race/fixtures/ DESTINATION share/marketreplay/examples/race)
     install(FILES examples/fifo.jsonl examples/session.jsonl DESTINATION share/marketreplay/examples)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -114,6 +123,9 @@ if(BUILD_TESTING)
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/race/shrink.py $<TARGET_FILE:marketreplay>)
             add_test(NAME race.report COMMAND ${Python3_EXECUTABLE} -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/race/report.py $<TARGET_FILE:marketreplay>)
+            add_test(NAME museum.cases COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/museum.py $<TARGET_FILE:marketreplay>
+                $<TARGET_FILE:marketreplay_demo>)
         endif()
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)

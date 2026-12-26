@@ -6,6 +6,17 @@ notice](https://github.com/enewhuis/liquibook/blob/891f39d0cfe78f8202535da75af9a
 as `Liquibook-license.txt`. Keep that file with distributed adapter binaries.
 The core and CLI do not include or link Liquibook.
 
+## Trading Bug Museum
+
+H001 uses MarketReplay observations from [Liquibook](https://github.com/enewhuis/liquibook/blob/871176a7f2b4ca8831b608268fc07300947cf0ca/license.txt)
+by Object Computing, Inc. H002 uses observations from
+[NautilusTrader](https://github.com/nautechsystems/nautilus_trader/blob/9015d9eb9fc7b2f8b36bc3cb94c5a2fdd05bdb4f/LICENSE)
+by the NautilusTrader contributors (LGPL-3.0-only).
+The CLI embeds MarketReplay test harnesses and normalized observations.
+It does not bundle either upstream implementation or its compiled binaries.
+Native comparisons use separate local checkouts. See the
+[case catalog](examples/museum/catalog.json) for sources and exact revisions.
+
 ## nlohmann/json
 
 MarketReplay uses the [nlohmann/json header](https://github.com/nlohmann/json/blob/v3.11.3/LICENSE.MIT).

@@ -1,6 +1,7 @@
 #include "log.hpp"
 #include "reader.hpp"
 #include "race.hpp"
+#include "museum.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -26,6 +27,8 @@ using namespace marketreplay::cli;
 constexpr auto usage =
     "MarketReplay " MARKETREPLAY_VERSION " | offline matching engine verification\n"
     "marketreplay --help | --version [--json]\n"
+    "marketreplay museum list [--json] | museum show ID [--json]\n"
+    "marketreplay museum verify ID --dir NEW_DIR [--catalog FILE] [--native TRUSTED_REPO]\n"
     "marketreplay race replay --case DIR [--consumer NAME] [--trace FILE]\n"
     "marketreplay race shrink --case DIR [--trace FILE] [--consumer NAME] --dir NEW_DIR\n"
     "    [--max-attempts N] [--timeout-ms N]\n"
@@ -409,14 +412,22 @@ int main(int argc, char** argv) {
         }
         return std::cout ? 0 : 1;
     }
-    if (action == "race") {
+    if (action == "race" || action == "museum") {
         try {
+            if (action == "museum") {
+#ifdef MARKETREPLAY_TEST_FAULTS
+                constexpr bool teaching = true;
+#else
+                constexpr bool teaching = false;
+#endif
+                return marketreplay::cli::museum(argc, argv, make_candidate, teaching);
+            }
             return marketreplay::cli::race_command(argc, argv);
         } catch (const std::invalid_argument& e) {
-            std::cerr << "race input: " << e.what() << '\n';
+            std::cerr << action << " input: " << e.what() << '\n';
             return 2;
         } catch (const std::exception& e) {
-            std::cerr << "race execution: " << e.what() << '\n';
+            std::cerr << action << " execution: " << e.what() << '\n';
             return 3;
         }
     }
