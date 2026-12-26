@@ -29,3 +29,17 @@ jobs:
         env:
           CACHE_LEVEL: ${{ matrix.cache }}
         run: bash scripts/test-linux.sh "${{ matrix.profile }}"
+      - name: Gate the external order consumer on reviewed synthetic cases
+        if: always() && matrix.profile == 'gcc-release' && hashFiles('build/gcc-release/marketreplay') != ''
+        run: python3 -B examples/agent/ci.py build/gcc-release/marketreplay build/order-gate
+      - name: Upload only the pinned synthetic reproducer on failure
+        if: failure() && matrix.profile == 'gcc-release' && hashFiles('build/order-gate/share/failure.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: order-peer-regression
+          retention-days: 7
+          path: |
+            build/order-gate/share/case.json
+            build/order-gate/share/events.jsonl
+            build/order-gate/share/schedule.jsonl
+            build/order-gate/share/failure.json

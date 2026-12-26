@@ -33,6 +33,10 @@ constexpr auto usage =
     "marketreplay race shrink --case DIR [--trace FILE] [--consumer NAME] --dir NEW_DIR\n"
     "    [--max-attempts N] [--timeout-ms N]\n"
     "marketreplay race verify --dir BUNDLE\n"
+#ifdef __linux__
+    "marketreplay race check --case DIR --peer TRUSTED_ABSOLUTE_PATH --dir NEW_DIR\n"
+    "  [--max-schedules N] [--max-attempts N] [--step-ms N] [--timeout-ms N]\n"
+#endif
     "marketreplay race report --case DIR [--compare DIR] --dir NEW_DIR\n"
     "marketreplay race explore --case DIR [--consumer eager/1|guarded/1|cautious/1]\n"
     "    [--mode fixed [--timer-ms N] | --mode partial --exchange F,T] [--dir NEW_DIR]\n"

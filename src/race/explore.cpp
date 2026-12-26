@@ -181,8 +181,8 @@ struct Cursor {
         Json decision = f.choice;
         decision["enabled"] = r.ids;
         // The scheduler may inspect a wait request, never the checker verdict.
-        consumer.deliver(f.input);
         if (g.exp.timer_ms) {
+            consumer.deliver(f.input);
             if (!deadline && consumer.waiting()) {
                 armed_by = id;
                 deadline = add(r.at, *g.exp.timer_ms);
@@ -251,6 +251,7 @@ struct Search {
     const Graph& graph;
     const Budgets& limits;
     const std::function<void(const Json&)>& save;
+    const Run& run;
     Clock::time_point start = Clock::now();
     Number paths = 0, cuts = 0;
     std::map<std::string, Number> counts{{"normal", 0}, {"violation", 0}, {"inconclusive", 0}};
@@ -260,8 +261,9 @@ struct Search {
     std::map<std::string, Json> reports;
     Exploration result;
 
-    Search(const Graph& g, const Budgets& b, const std::function<void(const Json&)>& sink)
-        : graph(g), limits(b), save(sink) {}
+    Search(const Graph& g, const Budgets& b, const std::function<void(const Json&)>& sink,
+           const Run& runner)
+        : graph(g), limits(b), save(sink), run(runner) {}
 
     void cut(const std::string& reason) {
         ++cuts;
@@ -270,7 +272,7 @@ struct Search {
     }
 
     void complete(const Cursor& cursor) {
-        auto report = evaluate(cursor.run);
+        auto report = run(cursor.run);
         auto trace = cursor.trace(report);
         save(trace);
         ++paths;
@@ -306,7 +308,7 @@ struct Search {
             cut("max_events");
         else
             visit();
-        result.baseline = evaluate(graph.source);
+        result.baseline = run(graph.source);
         Json totals = Json::object(), stops = Json::object(), examples = Json::object(),
              difference = nullptr;
         for (const auto& [key, n] : counts) totals[key] = to_string(n);
@@ -364,9 +366,9 @@ struct Search {
 } // namespace
 
 Exploration explore(const Scenario& original, const Experiment& experiment, const Budgets& budgets,
-                    const std::function<void(const Json&)>& save_path) {
+                    const std::function<void(const Json&)>& save_path, const Run& run) {
     Graph graph(original, experiment);
-    return Search(graph, budgets, save_path).finish();
+    return Search(graph, budgets, save_path, run).finish();
 }
 
 Json replay_trace(const std::filesystem::path& directory, const std::string& consumer,

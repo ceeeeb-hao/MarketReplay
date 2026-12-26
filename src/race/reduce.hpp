@@ -2,17 +2,11 @@
 
 #include "input.hpp"
 
-#include <functional>
-
 namespace marketreplay::race {
 struct ReductionBudget {
     Number attempts = 1000;
     Number timeout_ms = 30000;
 };
-
-// Each call must construct a fresh consumer. Tests can inject a deliberately
-// drifting consumer without adding any runtime fault mode to the CLI.
-using Run = std::function<Json(const Scenario&)>;
 
 struct Witness {
     Json signature, failure, control;

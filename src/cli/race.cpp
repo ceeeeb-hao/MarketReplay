@@ -2,6 +2,9 @@
 #include "../race/explore.hpp"
 #include "../race/reduce.hpp"
 #include "../race/report.hpp"
+#ifdef __linux__
+#include "../race/check.hpp"
+#endif
 
 #include <fstream>
 #include <iostream>
@@ -24,6 +27,9 @@ void write(const fs::path& path, const Json& document) {
 Json dispatch(int argc, char** argv) {
     const std::string command = argc > 2 ? argv[2] : "";
     if ((command != "explore" && command != "replay" && command != "shrink" &&
+#ifdef __linux__
+         command != "check" &&
+#endif
          command != "verify" && command != "report") ||
         argc % 2 != 1)
         throw std::invalid_argument("usage: race replay|explore|shrink|verify|report [options]");
@@ -71,6 +77,21 @@ Json dispatch(int argc, char** argv) {
         value = race::number(Json{{name, raw}}, name);
         if (value > max) throw std::invalid_argument(name + " exceeds " + std::to_string(max));
     };
+#ifdef __linux__
+    if (command == "check") {
+        race::CheckLimits limits;
+        limit("--max-schedules", limits.schedules, 256);
+        limit("--max-attempts", limits.attempts, 1000);
+        limit("--timeout-ms", limits.timeout_ms, 120000);
+        limit("--step-ms", limits.step_ms, 10000);
+        const auto peer = take("--peer");
+        const auto out = take("--dir");
+        finish();
+        if (peer.empty() || out.empty() || !consumer.empty())
+            throw std::invalid_argument("check requires --peer and --dir, without --consumer");
+        return race::check(dir, peer, out, limits);
+    }
+#endif
     if (command == "shrink") {
         race::ReductionBudget budget;
         limit("--max-attempts", budget.attempts, 100000);
@@ -133,6 +154,7 @@ int race_command(int argc, char** argv) {
     auto report = dispatch(argc, argv);
     std::cout << report.dump(2) << '\n' << std::flush;
     if (!std::cout) return 3;
+    if (report.contains("exit_code")) return report.at("exit_code").get<int>();
     if (report.value("status", "") == "verified" || report.value("status", "") == "rendered")
         return 0;
     if (report.value("status", "") == "not_reducible") return 1;

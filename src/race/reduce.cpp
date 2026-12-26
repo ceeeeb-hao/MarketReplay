@@ -41,6 +41,30 @@ Scenario guarded(const Scenario& s) {
 Json signature(const Scenario& s, const Json& report) {
     const auto& checks = report.at("checks");
     const auto& final = report.at("final");
+    // Peer retries can credit a fill twice even when distinct fills reconcile.
+    // Preserve the exact trigger, action, amounts and any secondary issues.
+    if (report.contains("peer_sha256") && report.at("observation") == "violation" &&
+        checks.at("Q1") == "no_violation_in_scope" && checks.at("Q2") == "violation" &&
+        checks.at("Q3") == "no_violation_in_scope" && report.at("gaps").empty() && s.filled &&
+        final.at("known") == to_string(*s.filled) && final.at("terminal") == true) {
+        auto issues = report.at("violations");
+        for (auto& issue : issues) {
+            const auto& reason = issue.at("reason");
+            if (reason != "duplicate_fill" && reason != "duplicate_intent" &&
+                reason != "duplicate_terminal" && reason != "excess_intent")
+                return nullptr;
+            issue.erase("at");
+            issue.erase("tie");
+        }
+        auto contract = s.manifest;
+        contract.erase("mode");
+        contract["consumer"] = "external/1";
+        return {{"peer_sha256", report.at("peer_sha256")},
+                {"contract", contract},
+                {"trigger", issues.at(0).at("event_id")},
+                {"issues", issues},
+                {"settled", final}};
+    }
     if (report.at("observation") != "violation" || checks.at("Q1") != "no_violation_in_scope" ||
         checks.at("Q2") != "no_violation_in_scope" || checks.at("Q3") != "violation" || !s.filled ||
         final.at("known") != to_string(*s.filled) || !final.at("terminal").get<bool>())
@@ -62,18 +86,23 @@ Json signature(const Scenario& s, const Json& report) {
         issue.erase("tie");
     }
     const auto& m = s.manifest;
-    return {{"order_key", m.at("order_key")},
-            {"consumer", m.at("consumer")},
-            {"checks", m.at("checks")},
-            {"contract", m.at("contract")},
-            {"initial", m.at("initial")},
-            {"unit", m.at("unit")},
-            {"facts", m.at("facts")},
-            {"trigger", id(*pos)},
-            {"kind", "terminal"},
-            {"direction", "published_below_declared"},
-            {"issues", issues},
-            {"settled", final}};
+    Json key = {{"order_key", m.at("order_key")},
+                {"consumer", m.at("consumer")},
+                {"checks", m.at("checks")},
+                {"contract", m.at("contract")},
+                {"initial", m.at("initial")},
+                {"unit", m.at("unit")},
+                {"facts", m.at("facts")},
+                {"trigger", id(*pos)},
+                {"kind", "terminal"},
+                {"direction", "published_below_declared"},
+                {"issues", issues},
+                {"settled", final}};
+    if (report.contains("peer_sha256")) {
+        key["consumer"] = "external/1";
+        key["peer_sha256"] = report.at("peer_sha256");
+    }
+    return key;
 }
 
 bool guarded_ok(const Json& r) {

@@ -1,0 +1,8 @@
+{
+  "question": "Can a retried fill after an IOC cancellation be counted twice?",
+  "fixture": "noisy",
+  "contract": "ioc-details-before-terminal/1",
+  "peer_protocol": "order-peer/1",
+  "required_observations": ["trade", "terminal", "intent", "reconcile"],
+  "return": ["scope", "event_ids", "choices", "first_issue", "gaps", "repro", "regression"]
+}

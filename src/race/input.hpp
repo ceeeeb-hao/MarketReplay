@@ -3,6 +3,7 @@
 #include "replay.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <vector>
@@ -42,4 +43,7 @@ Scenario load(const std::filesystem::path& directory, const std::string& consume
 Scenario parse_scenario(Json manifest, const Json& events, const Json& choices,
                         const std::string& consumer = {});
 Json evaluate(const Scenario& scenario);
+using Run = std::function<Json(const Scenario&)>;
+using Drains = std::vector<std::vector<Message>>;
+Json observe(const Scenario& scenario, const Drains& outputs);
 } // namespace marketreplay::race

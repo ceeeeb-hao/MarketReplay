@@ -53,6 +53,21 @@ offline and never submits an order.
 
 [Browse all four cases](examples/museum/README.md) · [FIFO terminal demo and one-lot probe](docs/fifo-walkthrough.md)
 
+### Can retries double-count a fill?
+
+On Linux, run the [offline order consumer check](examples/agent/README.md)
+against a deliberately faulty Python peer. This command should exit **1**.
+
+```sh
+./build/release/marketreplay race check --case tests/race/fixtures/noisy \
+  --peer "$PWD/examples/agent/retry.py" --dir build/retry
+```
+
+The distinct total still reads **4**. Event `D` publishes the same trade
+again. Inspect `build/retry/result.json`, then rerun `build/retry/repro`
+with `consumer.py` in a fresh output directory. The CLI, Agent and CI
+use the same checker.
+
 ## Liquibook integration
 
 ### A historical bug in three steps

@@ -41,7 +41,7 @@ if(MARKETREPLAY_BUILD_CLI)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(replay_cli PRIVATE src/recovery/codec.cpp src/recovery/journal.cpp
             src/recovery/verify.cpp src/recovery/explain.cpp src/recovery/matrix.cpp
-            src/cli/external.cpp src/cli/regress.cpp)
+            src/cli/external.cpp src/cli/regress.cpp src/race/check.cpp src/race/peer.cpp)
         add_executable(marketreplay_adapter examples/adapter.cpp)
         target_include_directories(marketreplay_adapter PRIVATE src/cli)
         target_link_libraries(marketreplay_adapter PRIVATE replay_cli)
@@ -85,6 +85,11 @@ if(MARKETREPLAY_BUILD_CLI)
             DESTINATION share/marketreplay/examples/acceptance)
         install(FILES scripts/repro.py DESTINATION share/marketreplay/scripts)
         install(FILES docs/repro.md DESTINATION share/marketreplay/docs)
+        install(PROGRAMS examples/agent/consumer.py examples/agent/early.py examples/agent/retry.py
+            DESTINATION share/marketreplay/examples/agent)
+        install(FILES examples/agent/README.md examples/agent/task.json examples/agent/run.py
+            DESTINATION share/marketreplay/examples/agent)
+        install(DIRECTORY examples/agent/marketreplay-check DESTINATION share/marketreplay/examples/agent)
     endif()
     add_executable(marketreplay_bench bench/main.cpp)
     target_include_directories(marketreplay_bench PRIVATE src/cli)
@@ -129,6 +134,9 @@ if(BUILD_TESTING)
         endif()
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+            add_test(NAME race.check COMMAND ${Python3_EXECUTABLE} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/race/check_peer.py $<TARGET_FILE:marketreplay>)
+            set_tests_properties(race.check PROPERTIES TIMEOUT 90)
             add_test(NAME contract.install COMMAND ${Python3_EXECUTABLE} -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/install.py ${CMAKE_COMMAND}
                 ${CMAKE_CURRENT_BINARY_DIR} $<CONFIG>)

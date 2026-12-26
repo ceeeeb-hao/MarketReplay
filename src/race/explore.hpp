@@ -26,7 +26,7 @@ struct Exploration {
 };
 
 Exploration explore(const Scenario& original, const Experiment& experiment, const Budgets& budgets,
-                    const std::function<void(const Json&)>& save_path);
+                    const std::function<void(const Json&)>& save_path, const Run& run = evaluate);
 
 Json replay_trace(const std::filesystem::path& directory, const std::string& consumer,
                   const std::filesystem::path& trace);

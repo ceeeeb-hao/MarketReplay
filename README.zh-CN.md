@@ -48,6 +48,18 @@ cmake --build build/release --parallel 4
 
 [浏览四个案例](examples/museum/README.zh-CN.md) · [FIFO 教学动图与一手探测](docs/fifo-walkthrough.zh-CN.md)
 
+### 最终成交量正确，就能排除重复计量吗？
+
+在 Linux 上用[离线订单消费者检查](examples/agent/README.md)运行一个有意保留错误的 Python 示例。预期退出 **1**。
+
+```sh
+./build/release/marketreplay race check --case tests/race/fixtures/noisy \
+  --peer "$PWD/examples/agent/retry.py" --dir build/retry
+```
+
+去重后的总量仍是 **4 手**，但回调 `D` 再次发布了同一笔成交。打开 `build/retry/result.json` 查看证据。
+把 `--case` 换成 `build/retry/repro`，换用 `consumer.py` 和新输出目录复跑。手工、Agent 和 CI 共用同一个判定器。
+
 ## Liquibook 集成
 
 ### 用三步操作复现一次真实的改单错误

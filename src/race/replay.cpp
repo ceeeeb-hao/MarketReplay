@@ -219,22 +219,24 @@ Json replay(const std::filesystem::path& directory, const std::string& consumer)
     return evaluate(load(directory, consumer));
 }
 
-Json evaluate(const Scenario& s) {
+static Json evaluate_impl(const Scenario& s, const Drains* drains) {
     const bool logical = s.manifest.at("clock") == "logical-step";
     Observer observer(s);
     std::optional<Consumer> model;
-    if (s.target) model.emplace(s.manifest.at("consumer").get<std::string>(), *s.target);
+    if (!drains && s.target) model.emplace(s.manifest.at("consumer").get<std::string>(), *s.target);
     Json timeline = Json::array();
     Number seq = 0;
     for (const auto& f : s.frames) {
         observer.where = f.choice;
         observer.receive(f.input, f.at);
         Json step{{"choice", f.choice}, {"event", f.event}, {"before", observer.state()}};
-        if (model || f.published) {
+        if (drains || model || f.published) {
             auto& actions = step["actions"] = Json::array();
-            const auto outputs = model ? model->deliver(f.input) : *f.published;
+            const auto outputs = drains  ? drains->at(timeline.size())
+                                 : model ? model->deliver(f.input)
+                                         : *f.published;
             for (const auto& output : outputs) {
-                if (!model) {
+                if (!model && !drains) {
                     const auto actual = number(f.event.at("published").at(actions.size()), "seq");
                     if (actual != seq + 1 && !observer.missing) observer.lost_drain();
                     seq = actual;
@@ -243,7 +245,7 @@ Json evaluate(const Scenario& s) {
                 auto action = observer.apply(output, f.at);
                 if (logical)
                     action.erase("wait");
-                else if (model)
+                else if (model || drains)
                     action["publish_ts"] = to_string(f.at);
                 actions.push_back(std::move(action));
             }
@@ -258,5 +260,14 @@ Json evaluate(const Scenario& s) {
         if (!logical && s.frames[i].input.kind == "trade")
             timeline[i]["timing"] = timing(s.frames[i], observer.terminal_at);
     return observer.report(std::move(timeline));
+}
+
+Json evaluate(const Scenario& s) {
+    return evaluate_impl(s, nullptr);
+}
+
+Json observe(const Scenario& s, const Drains& outputs) {
+    if (outputs.size() != s.frames.size()) throw std::invalid_argument("incomplete observations");
+    return evaluate_impl(s, &outputs);
 }
 } // namespace marketreplay::race

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
+#include <fcntl.h>
 #include <poll.h>
 #include <set>
 #include <sys/prctl.h>
@@ -22,7 +23,8 @@ struct Disconnected : std::runtime_error {
 // trickling bytes cannot keep a partial frame alive indefinitely.
 class Channel {
     using Clock = std::chrono::steady_clock;
-    static constexpr std::size_t limit = 8 * 1024 * 1024;
+    std::size_t limit;
+    bool isolated_;
     int fd_;
     pid_t pid_;
     std::chrono::milliseconds timeout_;
@@ -45,8 +47,10 @@ class Channel {
     }
 
   public:
-    Channel(const std::string& executable, unsigned timeout_ms, Deadline deadline)
-        : timeout_(timeout_ms), deadline_(deadline) {
+    Channel(const std::string& executable, unsigned timeout_ms, Deadline deadline,
+            const std::string& cwd = {})
+        : limit(cwd.empty() ? 8 * 1024 * 1024 : 16384), isolated_(!cwd.empty()),
+          timeout_(timeout_ms), deadline_(deadline) {
         int pair[2];
         if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair))
             throw std::runtime_error("cannot open adapter channel");
@@ -58,6 +62,17 @@ class Channel {
                 dup2(pair[1], STDIN_FILENO) < 0 || dup2(pair[1], STDOUT_FILENO) < 0)
                 _exit(126);
             if (pair[1] > STDOUT_FILENO) close(pair[1]);
+            // Trusted offline test peers only. A clean cwd/env is not a sandbox.
+            if (isolated_) {
+                int sink = open("/dev/null", O_WRONLY);
+                if (setpgid(0, 0) || chdir(cwd.c_str()) || sink < 0 ||
+                    dup2(sink, STDERR_FILENO) < 0)
+                    _exit(126);
+                if (sink > STDERR_FILENO) close(sink);
+                execle(executable.c_str(), executable.c_str(), static_cast<char*>(nullptr),
+                       clean_env());
+                _exit(127);
+            }
             execl(executable.c_str(), executable.c_str(), static_cast<char*>(nullptr));
             _exit(127);
         }
@@ -74,6 +89,7 @@ class Channel {
     ~Channel() {
         close(fd_);
         if (pid_ > 0) {
+            if (isolated_) kill(-pid_, SIGKILL);
             kill(pid_, SIGKILL);
             while (waitpid(pid_, nullptr, 0) < 0 && errno == EINTR) {
             }
@@ -95,6 +111,7 @@ class Channel {
             if (Clock::now() >= end) timeout();
             usleep(1000);
         }
+        if (isolated_) kill(-pid_, SIGKILL);
         pid_ = -1;
         if (!WIFEXITED(status) || WEXITSTATUS(status))
             throw std::runtime_error("unsuccessful adapter exit");
@@ -138,6 +155,13 @@ class Channel {
                 return true;
             });
         }
+    }
+
+  private:
+    static char** clean_env() {
+        static char path[] = "PATH=/usr/bin:/bin", python[] = "PYTHONDONTWRITEBYTECODE=1";
+        static char* env[] = {path, python, nullptr};
+        return env;
     }
 };
 } // namespace marketreplay::cli
