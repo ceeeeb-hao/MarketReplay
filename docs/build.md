@@ -103,6 +103,9 @@ Each profile builds and runs CTest in `build/<profile>`. For the commands
 in the guides, substitute `build/gcc-release` for `build/release` if using the script.
 Set `BUILD_ROOT` to move builds off shared storage, `JOBS` for parallelism
 and `CLANGXX` to select another Clang binary. The sanitizer profile enables
-ASan and UBSan. If Clang cannot link `-lstdc++`, check the selected GCC
+ASan and UBSan with `-O1 -gline-tables-only` and frame pointers. This keeps
+assertions and source locations while reducing the cost of fingerprinting
+the instrumented executable in each new verifier process. For unoptimized
+stepping with full debug types use `gcc-debug`. If Clang cannot link `-lstdc++`, check the selected GCC
 installation with `clang++-18 -v` and install its matching libstdc++ development
 package. Multiple GCC versions can coexist.

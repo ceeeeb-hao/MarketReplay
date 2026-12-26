@@ -5,6 +5,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 profile=${1:-gcc-release}
 mode=Release
 compiler=g++
+profile_flags=()
 flags="-Wall -Wextra -Wpedantic"
 case "$profile" in
     gcc-debug) mode=Debug ;;
@@ -13,6 +14,9 @@ case "$profile" in
     clang-sanitize)
         compiler=${CLANGXX:-clang++-18}
         mode=Debug
+        # Each fresh verifier fingerprints its executable. Keep line numbers
+        # and frame pointers without repeatedly hashing full debug type data.
+        profile_flags+=("-DCMAKE_CXX_FLAGS_DEBUG=-O1 -gline-tables-only")
         flags+=" -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
         export ASAN_OPTIONS=detect_leaks=1:halt_on_error=1
         export UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
@@ -25,7 +29,7 @@ build="${BUILD_ROOT:-$root/build}/$profile"
 "$compiler" --version
 cmake -S "$root" -B "$build" -DCMAKE_BUILD_TYPE="$mode" \
     -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_CXX_FLAGS="$flags" \
-    -DBUILD_TESTING=ON -DMARKETREPLAY_BUILD_CLI=ON \
+    "${profile_flags[@]}" -DBUILD_TESTING=ON -DMARKETREPLAY_BUILD_CLI=ON \
     -DMARKETREPLAY_CACHE_LEVEL="${CACHE_LEVEL:-OFF}"
 cmake --build "$build" --parallel "${JOBS:-2}"
 ctest --test-dir "$build" --output-on-failure --no-tests=error
